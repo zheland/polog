@@ -177,6 +177,9 @@
 /// [`ViaDisplay`]: crate::ViaDisplay
 #[macro_export]
 macro_rules! log {
+    ( $literal:literal $(, $($args:tt)* )? ) => {
+        ::core::compile_error!("The logger argument must precede the message");
+    };
     ( $logger:expr $(, $($args:tt)* )? ) => {{
         let descriptor: &'static $crate::Descriptor =
             $crate::log_descriptor_ref!( $($($args)*)? );
@@ -197,6 +200,9 @@ macro_rules! log {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __log_fatal_impl {
+    ( $literal:literal $(, $($args:tt)* )? ) => {
+        ::core::compile_error!("The logger argument must precede the message");
+    };
     ( $logger:expr $(, $($args:tt)* )? ) => {{
         const DESCRIPTOR: &'static $crate::Descriptor =
             $crate::log_descriptor_ref!( $($($args)*)? );
