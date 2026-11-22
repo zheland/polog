@@ -476,6 +476,7 @@
 //! |:--------------:|:------------:|:--------------------------------------|
 //! | (none) | `T` (no wrapper) | Compiles only for most `T: 'static + Send + Display` std types<br>and other types implementing `IntoSendable`.<br>Zero‑cost, unless explicitly wrapped with a sendable modifier wrapper. |
 //! | `:a` | `AlreadySendable<T>` | Compiles for any `T: 'static + Send + Display`. Zero‑cost. |
+//! | `:c` | `Cloneable<T>` | Clones `T: 'static + Send + Display` value by reference. |
 //! | `:t` | `Temporary<T>` | Calls `TemporaryIntoSendable::temp_into_sendable()`.<br>Usually uses `clone`, `to_owned`, `collect` and other similar methods recursively. |
 //! | `:s` | `Stringifiable<T>` | Formats via `into_string()` into `String`. Affected by formatting modifiers.<br>Formatted using `Display` or `Debug` depending on formatting modifiers.<br> |
 //!
@@ -593,6 +594,9 @@
 //! # let owned_prim_print = core::net::Ipv4Addr::LOCALHOST;
 //! # let owned_prim_display = core::net::Ipv4Addr::LOCALHOST;
 //! # let owned_prim_debug = std::ffi::OsStr::new("foo");
+//! # let ref_to_prim_print = &owned_prim_print;
+//! # let ref_to_prim_display = &owned_prim_display;
+//! # let ref_to_prim_debug = &owned_prim_debug;
 //! # let temp_prim_print = 123;
 //! # let temp_prim_display = 123;
 //! # let temp_prim_debug = [1, 2, 3];
@@ -623,6 +627,10 @@
 //!     :a   owned_prim_print,    // Any owned type impl `Display`.
 //!     :a % owned_prim_display,  // Any owned type impl `Display` like `mpsc::TrySendError<T>`.
 //!     :a ? owned_prim_debug,    // Any owned type impl `Debug` like `[u8; 16]`.
+//!
+//!     :c   ref_to_prim_print,   // Reference to impl `Display`.
+//!     :c % ref_to_prim_display, // Reference to impl `Display` like `&mpsc::TrySendError<T>`.
+//!     :c ? ref_to_prim_debug,   // Reference to impl `Debug` like `&[u8; 16]`.
 //!
 //!     :t   temp_prim_print,     // Some borrowed type impl `Display`.
 //!     :t % temp_prim_display,   // Some borrowed type impl `Display` like `&str`.
@@ -665,6 +673,9 @@
 //! # let owned_prim_print = core::net::Ipv4Addr::LOCALHOST;
 //! # let owned_prim_display = core::net::Ipv4Addr::LOCALHOST;
 //! # let owned_prim_debug = std::ffi::OsStr::new("foo");
+//! # let ref_to_prim_print = &owned_prim_print;
+//! # let ref_to_prim_display = &owned_prim_display;
+//! # let ref_to_prim_debug = &owned_prim_debug;
 //! # let temp_prim_print = 123;
 //! # let temp_prim_display = 123;
 //! # let temp_prim_debug = [1, 2, 3];
@@ -700,6 +711,9 @@
 //!                 "owned_prim_print",
 //!                 "owned_prim_display",
 //!                 "owned_prim_debug",
+//!                 "ref_to_prim_print",
+//!                 "ref_to_prim_display",
+//!                 "ref_to_prim_debug",
 //!                 "temp_prim_print",
 //!                 "temp_prim_display",
 //!                 "temp_prim_debug",
@@ -733,13 +747,16 @@
 //!                         owned_prim_display,
 //!                     ))),
 //!                     polog::Arg(polog::AlreadySendable(polog::ViaDebug(owned_prim_debug))),
+//!                     polog::Arg(polog::Cloneable(ref_to_prim_print)),
+//!                     polog::Arg(polog::Cloneable(polog::ViaDisplay(ref_to_prim_display))),
+//!                     polog::Arg(polog::Cloneable(polog::ViaDebug(ref_to_prim_debug))),
 //!                     polog::Arg(polog::Temporary(temp_prim_print)),
 //!                     polog::Arg(polog::Temporary(polog::ViaDisplay(temp_prim_display))),
 //!                     polog::Arg(polog::Temporary(polog::ViaDebug(temp_prim_debug))),
-//!                     polog::Arg(polog::Stringifiable(any_prim_print)),
-//!                     polog::Arg(polog::Stringifiable(polog::ViaDisplay(any_prim_display))),
-//!                     polog::Arg(polog::Stringifiable(polog::ViaDebug(any_prim_debug))),
 //!                 ),
+//!                 polog::Arg(polog::Stringifiable(any_prim_print)),
+//!                 polog::Arg(polog::Stringifiable(polog::ViaDisplay(any_prim_display))),
+//!                 polog::Arg(polog::Stringifiable(polog::ViaDebug(any_prim_debug))),
 //!                 polog::Arg(expressions.can() - (be + used) + as_ * well),
 //!                 polog::Arg(keys_are_optional + for_most_values),
 //!                 polog::Arg(explicit_keys_may_be_identifiers),

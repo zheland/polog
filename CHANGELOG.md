@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `polog`: Send wrapper `Cloneable`.
+- `polog`: Send modifier `:c`.
+
 ## [0.1.0] - 2026-11-19
 
 Initial public release. The workspace is published as three crates:

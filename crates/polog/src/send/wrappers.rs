@@ -1,6 +1,9 @@
 use core::fmt::{self, Debug, Display, Formatter};
 
-use crate::{__impl_sendable, TemporaryIntoSendable, TemporaryToSendable};
+use crate::{
+    __impl_sendable, TemporaryIntoSendable, TemporaryToSendable, ViaAltDebug, ViaAltDisplay,
+    ViaDebug, ViaDisplay,
+};
 
 /// A wrapper that marks a value as already `'static + Send`.
 ///
@@ -21,6 +24,15 @@ pub struct AlreadySendable<T: ?Sized>(pub T);
 /// otherwise converting borrowed data.
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct Temporary<T: ?Sized>(pub T);
+
+/// A wrapper that marks a value as cloneable and clones it when required by an
+/// off-thread logger.
+///
+/// This corresponds to the `:c` send modifier.
+/// Same-thread loggers ignore the wrapper and format the inner value directly.
+/// Off-thread loggers use [`Clone`] to clone a value.
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub struct Cloneable<T: ?Sized>(pub T);
 
 /// A wrapper that marks a value to be stringified before sending to an
 /// off-thread logger.
@@ -91,6 +103,17 @@ pub trait DecorateSendable: Sized {
     #[inline]
     fn already_sendable(self) -> AlreadySendable<Self> {
         AlreadySendable(self)
+    }
+
+    /// Marks the value as cloneable and clones it when required by an
+    /// off-thread logger.
+    ///
+    /// Equivalent to the `:c` send modifier.
+    /// Use this when the value reference is provided and the value itself is
+    /// cloneable.
+    #[inline]
+    fn cloneable(self) -> Cloneable<Self> {
+        Cloneable(self)
     }
 
     /// Marks the value as temporary and converts it when required by an
@@ -169,6 +192,7 @@ macro_rules! impl_fmt_delegate {
 
 impl_fmt_delegate!([T] [T: ?Sized + ], AlreadySendable<T>, self => self.0);
 impl_fmt_delegate!([T] [T: ?Sized + ], Temporary<T>, self => self.0);
+impl_fmt_delegate!([T] [T: ?Sized + ], Cloneable<T>, self => self.0);
 #[cfg(feature = "alloc")]
 impl_fmt_delegate!([T] [T: ?Sized + ], Stringifiable<T>, self => self.0);
 impl_fmt_delegate!([T, F] [T: ], SendableWith<T, F>, self => self.value);
@@ -199,6 +223,53 @@ __impl_sendable!(
         where ( T: TemporaryIntoSendable ),
     p for<'a> |&'a self| { AlreadySendable(self.0.temp_to_sendable()) }
         where ( T: ?Sized + TemporaryToSendable<'a> ),
+);
+
+// ==== Implementations for `Cloneable<T>` ====
+
+__impl_sendable!(
+    for (T) for Cloneable<&T> => AlreadySendable<T>
+        where ( T: 'static + Send + Sync + Clone ),
+    O |self| { AlreadySendable(self.0.clone()) },
+    O for<'a> |&'a self| { AlreadySendable(self.0.clone()) },
+    p |self| { AlreadySendable(self.0.clone()) },
+    p for<'a> |&'a self| { AlreadySendable(self.0.clone()) },
+);
+
+__impl_sendable!(
+    for (T) for Cloneable<ViaDisplay<&T>> => AlreadySendable<ViaDisplay<T>>
+        where ( T: 'static + Send + Sync + Clone ),
+    O |self| { AlreadySendable(ViaDisplay(self.0.0.clone())) },
+    O for<'a> |&'a self| { AlreadySendable(ViaDisplay(self.0.0.clone())) },
+    p |self| { AlreadySendable(ViaDisplay(self.0.0.clone())) },
+    p for<'a> |&'a self| { AlreadySendable(ViaDisplay(self.0.0.clone())) },
+);
+
+__impl_sendable!(
+    for (T) for Cloneable<ViaDebug<&T>> => AlreadySendable<ViaDebug<T>>
+        where ( T: 'static + Send + Sync + Clone ),
+    O |self| { AlreadySendable(ViaDebug(self.0.0.clone())) },
+    O for<'a> |&'a self| { AlreadySendable(ViaDebug(self.0.0.clone())) },
+    p |self| { AlreadySendable(ViaDebug(self.0.0.clone())) },
+    p for<'a> |&'a self| { AlreadySendable(ViaDebug(self.0.0.clone())) },
+);
+
+__impl_sendable!(
+    for (T) for Cloneable<ViaAltDisplay<&T>> => AlreadySendable<ViaAltDisplay<T>>
+        where ( T: 'static + Send + Sync + Clone ),
+    O |self| { AlreadySendable(ViaAltDisplay(self.0.0.clone())) },
+    O for<'a> |&'a self| { AlreadySendable(ViaAltDisplay(self.0.0.clone())) },
+    p |self| { AlreadySendable(ViaAltDisplay(self.0.0.clone())) },
+    p for<'a> |&'a self| { AlreadySendable(ViaAltDisplay(self.0.0.clone())) },
+);
+
+__impl_sendable!(
+    for (T) for Cloneable<ViaAltDebug<&T>> => AlreadySendable<ViaAltDebug<T>>
+        where ( T: 'static + Send + Sync + Clone ),
+    O |self| { AlreadySendable(ViaAltDebug(self.0.0.clone())) },
+    O for<'a> |&'a self| { AlreadySendable(ViaAltDebug(self.0.0.clone())) },
+    p |self| { AlreadySendable(ViaAltDebug(self.0.0.clone())) },
+    p for<'a> |&'a self| { AlreadySendable(ViaAltDebug(self.0.0.clone())) },
 );
 
 // ==== Implementations for `SendableWith<T, F>` ====
@@ -304,6 +375,69 @@ mod tests {
 
         assert_eq!(format!("{}", Temporary("abc")), "abc");
         assert_eq!(format!("{:?}", Temporary("abc")), "\"abc\"");
+    }
+
+    #[cfg(feature = "alloc")]
+    #[test]
+    fn test_cloneable() {
+        use crate::{Cloneable, ViaAltDebug, ViaAltDisplay, ViaDebug, ViaDisplay};
+
+        #[derive(Clone, PartialEq)]
+        struct Foo(&'static str);
+
+        impl fmt::Display for Foo {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(f, "dummy display impl")
+            }
+        }
+
+        impl fmt::Debug for Foo {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(f, "dummy debug impl")
+            }
+        }
+
+        let value_owned = Foo("abc");
+        let value_ref = &value_owned;
+
+        let value = || value_ref.cloneable();
+        let _unused: AlreadySendable<Foo> = value().into_sendable();
+        let _unused: AlreadySendable<Foo> = value().to_sendable();
+        let _unused: AlreadySendable<Foo> = value().temp_into_sendable();
+        let _unused: AlreadySendable<Foo> = value().temp_to_sendable();
+
+        let value = || ViaDisplay(value_ref).cloneable();
+        let _unused: AlreadySendable<ViaDisplay<Foo>> = value().into_sendable();
+        let _unused: AlreadySendable<ViaDisplay<Foo>> = value().to_sendable();
+        let _unused: AlreadySendable<ViaDisplay<Foo>> = value().temp_into_sendable();
+        let _unused: AlreadySendable<ViaDisplay<Foo>> = value().temp_to_sendable();
+
+        let value = || ViaDebug(value_ref).cloneable();
+        let _unused: AlreadySendable<ViaDebug<Foo>> = value().into_sendable();
+        let _unused: AlreadySendable<ViaDebug<Foo>> = value().to_sendable();
+        let _unused: AlreadySendable<ViaDebug<Foo>> = value().temp_into_sendable();
+        let _unused: AlreadySendable<ViaDebug<Foo>> = value().temp_to_sendable();
+
+        let value = || ViaAltDisplay(value_ref).cloneable();
+        let _unused: AlreadySendable<ViaAltDisplay<Foo>> = value().into_sendable();
+        let _unused: AlreadySendable<ViaAltDisplay<Foo>> = value().to_sendable();
+        let _unused: AlreadySendable<ViaAltDisplay<Foo>> = value().temp_into_sendable();
+        let _unused: AlreadySendable<ViaAltDisplay<Foo>> = value().temp_to_sendable();
+
+        let value = || ViaAltDebug(value_ref).cloneable();
+        let _unused: AlreadySendable<ViaAltDebug<Foo>> = value().into_sendable();
+        let _unused: AlreadySendable<ViaAltDebug<Foo>> = value().to_sendable();
+        let _unused: AlreadySendable<ViaAltDebug<Foo>> = value().temp_into_sendable();
+        let _unused: AlreadySendable<ViaAltDebug<Foo>> = value().temp_to_sendable();
+
+        let value = || value_ref.cloneable();
+        assert_eq!(value().into_sendable(), AlreadySendable(Foo("abc")));
+        assert_eq!(value().to_sendable(), AlreadySendable(Foo("abc")));
+        assert_eq!(value().temp_into_sendable(), AlreadySendable(Foo("abc")));
+        assert_eq!(value().temp_to_sendable(), AlreadySendable(Foo("abc")));
+
+        assert_eq!(format!("{}", Cloneable(Foo("abc"))), "dummy display impl");
+        assert_eq!(format!("{:?}", Cloneable(Foo("abc"))), "dummy debug impl");
     }
 
     #[cfg(feature = "alloc")]

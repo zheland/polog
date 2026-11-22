@@ -121,13 +121,17 @@
 ///   where possible using the **optimistic** trait bounds assumptions. The
 ///   value requires to implement [`IntoSendable`] trait.
 /// - `:a`: The value is declared as already sendable. Wraps the value into
-///   [`AlreadySendable`] and requires the value to implement `'static + Send`.
-///   Use this if the value is `'static + Send` but the log facade failed to
-///   recognize this.
-/// - `:t`: The value is temporary and will be converted to a `'static + Send`
-///   form using **pessimistic** trait-bound assumptions. Wraps the value into
-///   [`Temporary`] and requires it to implement [`TemporaryIntoSendable`]. If
-///   the value doesn't implement [`TemporaryIntoSendable`] you can use
+///   [`AlreadySendable`] and requires the value to implement `'static + Send +
+///   Sync`. Use this if the value is `'static + Send + Sync` but the log facade
+///   failed to recognize this.
+/// - `:c`: The value is a reference to a cloneable already sendable type. Wraps
+///   the value reference into [`Cloneable`] and requires the value to implement
+///   `'static + Send + Sync + Clone`. Use this you have only non-static
+///   reference but the value implements `'static + Send + Sync + Clone`.
+/// - `:t`: The value is temporary and will be converted to a `'static + Send +
+///   Sync` form using **pessimistic** trait-bound assumptions. Wraps the value
+///   into [`Temporary`] and requires it to implement [`TemporaryIntoSendable`].
+///   If the value doesn't implement [`TemporaryIntoSendable`] you can use
 ///   [`SendableWith`] to explicitly specify the conversion.
 /// - `:s`: The value will be stringified before sending if necessary. Wraps the
 ///   value into `Stringifiable`.
@@ -156,16 +160,17 @@
 /// The `keys: &[...]` clause overrides this derivation and sets
 /// [`Descriptor::param_names`] verbatim.
 ///
-/// [`AlreadySendable`]: crate::AlreadySendable
 /// [`Descriptor::param_names`]: crate::Descriptor::param_names
 /// [`Display`]: ::core::fmt::Display
 /// [`IntoSendable`]: crate::IntoSendable
+/// [`TemporaryIntoSendable`]: crate::TemporaryIntoSendable
 /// [`Level`]: crate::Level
 /// [`Logger`]: crate::Logger
 /// [`LoggerExt::try_enable`]: crate::LoggerExt::try_enable
-/// [`SendableWith`]: crate::SendableWith
+/// [`AlreadySendable`]: crate::AlreadySendable
 /// [`Temporary`]: crate::Temporary
-/// [`TemporaryIntoSendable`]: crate::TemporaryIntoSendable
+/// [`Cloneable`]: crate::Cloneable
+/// [`SendableWith`]: crate::SendableWith
 /// [`ViaAltDebug`]: crate::ViaAltDebug
 /// [`ViaAltDisplay`]: crate::ViaAltDisplay
 /// [`ViaDebug`]: crate::ViaDebug

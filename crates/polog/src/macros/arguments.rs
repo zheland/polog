@@ -160,6 +160,9 @@ macro_rules! __parse_args_impl {
     ( $key:tt [] [] [] $action:tt [ :a $($rem:tt)* ] $parsed:tt ) => {
         $crate::__parse_args_impl!( $key [ AlreadySendable ] [] [] $action [ $($rem)* ] $parsed )
     };
+    ( $key:tt [] [] [] $action:tt [ :c $($rem:tt)* ] $parsed:tt ) => {
+        $crate::__parse_args_impl!( $key [ Cloneable ] [] [] $action [ $($rem)* ] $parsed )
+    };
     ( $key:tt [] [] [] $action:tt [ :t $($rem:tt)* ] $parsed:tt ) => {
         $crate::__parse_args_impl!( $key [ Temporary ] [] [] $action [ $($rem)* ] $parsed )
     };
