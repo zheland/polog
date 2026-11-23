@@ -20,6 +20,11 @@ categories = [
     "development-tools::debugging",
     "development-tools::profiling",
 ]
+exclude = [
+    "/assets/terminal-captures/text-compact.svg",
+    "/assets/terminal-captures/text-span-path.svg",
+    "/assets/terminal-captures/ndjson-compact.svg",
+]
 
 [features]
 either-1 = [ "dep:either-1" ]
