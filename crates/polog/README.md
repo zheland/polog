@@ -1441,6 +1441,33 @@ If you need a process‑wide sink for `log` / `slog` / `tracing`,
 facades.
 That is a property of the backend, not of the facade.
 
+### Why does `polog` require a generic logger instead of one concrete off-thread logger?
+
+The design is zero-cost where possible: the logger type is statically known
+at every call site so `try_enable`/`log` inline, filters const-fold, and
+disabled events disappear.
+A `&mut dyn Logger` boundary erases the argument tuple and reintroduces the
+per-event dyn dispatch the crate exists to remove.
+Same-thread and off-thread are both intended paths.
+The logger is meant to be flexible and composable: libraries are supposed to
+accept any logger without depending on a backend, and middleware like.
+
+The cost is real and can not be waved away.
+Monomorphization multiplies per distinct handler type a generic function is
+instantiated with, which is why compile time and binary size grow when a
+library's `L: Logger` code is instantiated against many loggers.
+
+A middle ground is under consideration: a `DynSpan<DynHandler>`
+(implementing `Logger`) that gives users a non-generic logger for a modest
+performance cost, in exchange for supporting only a fixed, specific set of
+context values (e.g. `SystemTime` alone).
+A library author who does not want to pass a logger generic around can
+accept `DynSpan<DynHandler>` instead, and any logger can be converted into
+one at the call boundary.
+That keeps the zero-cost same-thread and composable-library paths intact for
+those who want them, while letting everyone else opt into a concrete,
+erasure-based boundary.
+
 ### Are there `#[instrument]`-like macros?
 
 Currently the `#[instrument]` macro isn't implemented.
