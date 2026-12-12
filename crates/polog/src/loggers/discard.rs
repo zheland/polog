@@ -1,6 +1,6 @@
 use crate::{
-    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DynHandler, Handler, LogArgs,
-    SharedHandler, SpanId, SpanIdGenerator, SpanKind, StaticLogArgs,
+    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DynHandler, DynLogArgs, Handler,
+    LogArgs, SharedHandler, SpanId, SpanIdGenerator, SpanKind, StaticLogArgs,
 };
 
 static SPAN_ID_GENERATOR: SpanIdGenerator = SpanIdGenerator::new();
@@ -38,6 +38,33 @@ impl<Context> DynHandler<Context> for Discard
 where
     Context: ContextArgs,
 {
+    #[inline]
+    fn is_enabled(&self, _descriptor: &'static Descriptor, _context: &Context) -> bool {
+        false
+    }
+
+    #[inline]
+    fn log_dyn(
+        &mut self,
+        _descriptor: &'static Descriptor,
+        _args: &mut (dyn '_ + DynLogArgs<'_>),
+        _span_id: Option<SpanId>,
+        _context: Context,
+    ) {
+    }
+
+    #[inline]
+    fn enter_span_dyn(
+        &mut self,
+        _descriptor: &'static Descriptor,
+        _args: &mut (dyn '_ + DynLogArgs<'_>),
+        _parent_span_id: Option<SpanId>,
+        _span_id: SpanId,
+        _span_kind: SpanKind,
+        _context: Context,
+    ) {
+    }
+
     #[inline]
     fn exit_span(
         &mut self,
@@ -200,6 +227,33 @@ impl<Context> DynHandler<Context> for &Discard
 where
     Context: ContextArgs,
 {
+    #[inline]
+    fn is_enabled(&self, _descriptor: &'static Descriptor, _context: &Context) -> bool {
+        false
+    }
+
+    #[inline]
+    fn log_dyn(
+        &mut self,
+        _descriptor: &'static Descriptor,
+        _args: &mut (dyn '_ + DynLogArgs<'_>),
+        _span_id: Option<SpanId>,
+        _context: Context,
+    ) {
+    }
+
+    #[inline]
+    fn enter_span_dyn(
+        &mut self,
+        _descriptor: &'static Descriptor,
+        _args: &mut (dyn '_ + DynLogArgs<'_>),
+        _parent_span_id: Option<SpanId>,
+        _span_id: SpanId,
+        _span_kind: SpanKind,
+        _context: Context,
+    ) {
+    }
+
     #[inline]
     fn exit_span(
         &mut self,

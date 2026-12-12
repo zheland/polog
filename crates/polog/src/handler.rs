@@ -1,7 +1,8 @@
 use core::fmt::Debug;
 
 use crate::{
-    DebuggableMixedArgsBuilder, Descriptor, DisplayableMixedArgs, IntoSendable, SpanId, SpanKind,
+    DebuggableMixedArgsBuilder, Descriptor, DisplayableMixedArgs, DynDisplayableMixedArgs,
+    DynIntoSendableDisplayable, IntoSendable, SpanId, SpanKind, TypeErasedArgs,
     default_log_related_panic,
 };
 
@@ -29,6 +30,12 @@ impl<'a, T> LogArgs<'a> for T where
         + ?Sized
         + DisplayableMixedArgs<'a>
         + IntoSendable<Sendable: DisplayableMixedArgs<'static>>
+{
+}
+
+pub trait DynLogArgs<'a>: 'a + DynDisplayableMixedArgs<'a> + DynIntoSendableDisplayable {}
+impl<'a, T> DynLogArgs<'a> for T where
+    T: 'a + ?Sized + DynDisplayableMixedArgs<'a> + DynIntoSendableDisplayable
 {
 }
 
@@ -232,6 +239,37 @@ pub trait DynHandler<Context>: BaseHandler
 where
     Context: ContextArgs,
 {
+    /// Checks whether the handler accepts the event described by `descriptor`.
+    ///
+    /// Returns `true` if the event should be processed, or `false` if it should
+    /// be silently dropped.
+    ///
+    /// Callers must invoke this method before constructing log arguments so
+    /// that disabled events pay no per‑event cost.
+    /// The logging macros perform this two‑step protocol automatically.
+    ///
+    /// [`Handler::log`]: Self::log
+    /// [`Handler::enter_span`]: Self::enter_span
+    fn is_enabled(&self, descriptor: &'static Descriptor, context: &Context) -> bool;
+
+    fn log_dyn(
+        &mut self,
+        descriptor: &'static Descriptor,
+        args: &mut (dyn '_ + DynLogArgs<'_>),
+        span_id: Option<SpanId>,
+        context: Context,
+    );
+
+    fn enter_span_dyn(
+        &mut self,
+        descriptor: &'static Descriptor,
+        args: &mut (dyn '_ + DynLogArgs<'_>),
+        parent_span_id: Option<SpanId>,
+        span_id: SpanId,
+        span_kind: SpanKind,
+        context: Context,
+    );
+
     /// Finalizes a span previously created by [`Handler::enter_span`].
     ///
     /// After this call, `span_id` is no longer associated with an active span.
@@ -833,6 +871,57 @@ macro_rules! propagate_dyn_handler_impl {
             $($bounds)*
         {
             #[inline]
+            fn is_enabled(
+                &$self,
+                descriptor: &'static Descriptor,
+                context: &Context,
+            ) -> bool {
+                <$via as DynHandler<Context>>::is_enabled(
+                    &$expr,
+                    descriptor,
+                    context,
+                )
+            }
+
+            #[inline]
+            fn log_dyn(
+                &mut $self,
+                descriptor: &'static Descriptor,
+                args: &mut (dyn '_ + DynLogArgs<'_>),
+                span_id: Option<SpanId>,
+                context: Context,
+            ) {
+                <$via as DynHandler<Context>>::log_dyn(
+                    &mut $expr,
+                    descriptor,
+                    args,
+                    span_id,
+                    context,
+                );
+            }
+
+            #[inline]
+            fn enter_span_dyn(
+                &mut $self,
+                descriptor: &'static Descriptor,
+                args: &mut (dyn '_ + DynLogArgs<'_>),
+                parent_span_id: Option<SpanId>,
+                span_id: SpanId,
+                span_kind: SpanKind,
+                context: Context,
+            ) {
+                <$via as DynHandler<Context>>::enter_span_dyn(
+                    &mut $expr,
+                    descriptor,
+                    args,
+                    parent_span_id,
+                    span_id,
+                    span_kind,
+                    context,
+                );
+            }
+
+            #[inline]
             fn exit_span(
                 &mut $self,
                 descriptor: &'static Descriptor,
@@ -1100,8 +1189,8 @@ mod alloc_impls {
     use alloc::sync::Arc;
 
     use crate::{
-        BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DynHandler, Handler, LogArgs,
-        SharedHandler, SpanId, SpanKind, StaticLogArgs,
+        BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DynHandler, DynLogArgs, Handler,
+        LogArgs, SharedHandler, SpanId, SpanKind, StaticLogArgs,
     };
 
     propagate_base_handler_impl!(

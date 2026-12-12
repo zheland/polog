@@ -1,8 +1,8 @@
 use either_1::Either;
 
 use crate::{
-    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DynHandler, Handler, LogArgs,
-    SharedHandler, SpanId, SpanKind, StaticLogArgs,
+    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DynHandler, DynLogArgs, Handler,
+    LogArgs, SharedHandler, SpanId, SpanKind, StaticLogArgs,
 };
 
 impl<H1, H2> BaseHandler for Either<H1, H2>
@@ -61,6 +61,68 @@ where
     H2: DynHandler<Context>,
     Context: ContextArgs,
 {
+    #[inline]
+    fn is_enabled(&self, descriptor: &'static Descriptor, context: &Context) -> bool {
+        match self {
+            Self::Left(handler) => H1::is_enabled(handler, descriptor, context),
+            Self::Right(handler) => H2::is_enabled(handler, descriptor, context),
+        }
+    }
+
+    #[inline]
+    fn log_dyn(
+        &mut self,
+        descriptor: &'static Descriptor,
+        args: &mut (dyn '_ + DynLogArgs<'_>),
+        span_id: Option<SpanId>,
+        context: Context,
+    ) {
+        match self {
+            Self::Left(handler) => {
+                H1::log_dyn(&mut *handler, descriptor, args, span_id, context);
+            }
+            Self::Right(handler) => {
+                H2::log_dyn(&mut *handler, descriptor, args, span_id, context);
+            }
+        }
+    }
+
+    #[inline]
+    fn enter_span_dyn(
+        &mut self,
+        descriptor: &'static Descriptor,
+        args: &mut (dyn '_ + DynLogArgs<'_>),
+        parent_span_id: Option<SpanId>,
+        span_id: SpanId,
+        span_kind: SpanKind,
+        context: Context,
+    ) {
+        match self {
+            Self::Left(handler) => {
+                H1::enter_span_dyn(
+                    &mut *handler,
+                    descriptor,
+                    args,
+                    parent_span_id,
+                    span_id,
+                    span_kind,
+                    context,
+                );
+            }
+            Self::Right(handler) => {
+                H2::enter_span_dyn(
+                    &mut *handler,
+                    descriptor,
+                    args,
+                    parent_span_id,
+                    span_id,
+                    span_kind,
+                    context,
+                );
+            }
+        }
+    }
+
     #[inline]
     fn exit_span(
         &mut self,

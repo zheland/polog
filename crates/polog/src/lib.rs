@@ -2289,6 +2289,7 @@ mod panic;
 mod private;
 mod send;
 mod span;
+mod type_erased;
 
 pub use args::*;
 pub use descriptor::*;
@@ -2303,6 +2304,7 @@ pub use macros::*;
 pub use panic::*;
 pub use send::*;
 pub use span::*;
+pub use type_erased::*;
 
 #[cfg(test)]
 mod integration_tests_deps {
