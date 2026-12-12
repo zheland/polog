@@ -2276,35 +2276,35 @@ extern crate alloc;
 extern crate std;
 
 mod args;
+mod args_slot;
 mod descriptor;
 mod fmt;
 mod handler;
-mod instrument;
+// mod instrument;
 mod level;
 mod logger;
-mod logger_ext;
-mod loggers;
-mod macros;
+// mod logger_ext;
+// mod loggers;
+// mod macros;
 mod panic;
 mod private;
 mod send;
 mod span;
-mod type_erased;
 
 pub use args::*;
+pub use args_slot::*;
 pub use descriptor::*;
 pub use fmt::*;
 pub use handler::*;
-pub use instrument::*;
+// pub use instrument::*;
 pub use level::*;
 pub use logger::*;
-pub use logger_ext::*;
-pub use loggers::*;
-pub use macros::*;
+// pub use logger_ext::*;
+// pub use loggers::*;
+// pub use macros::*;
 pub use panic::*;
 pub use send::*;
 pub use span::*;
-pub use type_erased::*;
 
 #[cfg(test)]
 mod integration_tests_deps {

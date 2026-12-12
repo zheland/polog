@@ -7,9 +7,9 @@ use alloc::sync::Arc;
 
 use crate::{DynDisplayableMixedArgs, DynMixedArgs, IntoSendable, MixedArgs, private};
 
-pub struct TypeErasedArgs<T>(pub Option<T>);
+pub struct ArgsSlot<T>(pub Option<T>);
 
-pub trait DynIntoSendableDisplayable: private::Sealed {
+pub trait DynIntoSendableDisplayable<'a>: private::Sealed {
     #[cfg(feature = "alloc")]
     fn take_into_sendable_boxed_displayable(
         &mut self,
@@ -21,39 +21,7 @@ pub trait DynIntoSendableDisplayable: private::Sealed {
     ) -> Option<Arc<dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>>>;
 }
 
-impl<'a, T> DynIntoSendableDisplayable for TypeErasedArgs<T>
-where
-    T: 'a + DynDisplayableMixedArgs<'a> + IntoSendable,
-    T::Sendable: DynDisplayableMixedArgs<'static>,
-{
-    #[cfg(feature = "alloc")]
-    #[inline]
-    fn take_into_sendable_boxed_displayable(
-        &mut self,
-    ) -> Option<Box<dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>>> {
-        self.0.take().map(
-            |value| -> Box<dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>> {
-                Box::new(value.into_sendable())
-            },
-        )
-    }
-
-    #[cfg(feature = "alloc")]
-    #[inline]
-    fn take_into_sendable_arc_displayable(
-        &mut self,
-    ) -> Option<Arc<dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>>> {
-        self.0.take().map(
-            |value| -> Arc<dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>> {
-                Arc::new(value.into_sendable())
-            },
-        )
-    }
-}
-
-impl<T> private::Sealed for TypeErasedArgs<T> {}
-
-impl<T> MixedArgs for TypeErasedArgs<T>
+impl<T> MixedArgs for ArgsSlot<T>
 where
     T: MixedArgs,
 {
@@ -90,7 +58,7 @@ where
     }
 }
 
-impl<'a, T> DynMixedArgs<dyn 'a + Display> for TypeErasedArgs<T>
+impl<'a, T> DynMixedArgs<dyn 'a + Display> for ArgsSlot<T>
 where
     T: DynMixedArgs<dyn 'a + Display>,
 {
@@ -100,7 +68,7 @@ where
     }
 }
 
-impl<'a, T> DynDisplayableMixedArgs<'a> for TypeErasedArgs<T>
+impl<'a, T> DynDisplayableMixedArgs<'a> for ArgsSlot<T>
 where
     T: DynDisplayableMixedArgs<'a>,
 {
@@ -115,3 +83,33 @@ where
             .and_then(|args| T::dyn_display_fmt_nth(args, writer, index))
     }
 }
+
+impl<'a, T> DynIntoSendableDisplayable<'a> for ArgsSlot<T>
+where
+    T: 'a + DynDisplayableMixedArgs<'a> + IntoSendable,
+    T::Sendable: DynDisplayableMixedArgs<'static>,
+{
+    #[inline]
+    fn take_into_sendable_boxed_displayable(
+        &mut self,
+    ) -> Option<Box<dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>>> {
+        self.0.take().map(
+            |value| -> Box<dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>> {
+                Box::new(value.into_sendable())
+            },
+        )
+    }
+
+    #[inline]
+    fn take_into_sendable_arc_displayable(
+        &mut self,
+    ) -> Option<Arc<dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>>> {
+        self.0.take().map(
+            |value| -> Arc<dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>> {
+                Arc::new(value.into_sendable())
+            },
+        )
+    }
+}
+
+impl<T> private::Sealed for ArgsSlot<T> {}

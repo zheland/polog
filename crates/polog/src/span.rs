@@ -9,7 +9,7 @@ use core::sync::atomic::AtomicU32;
 use core::sync::atomic::AtomicU64;
 use core::sync::atomic::{self};
 
-use crate::{Descriptor, DynHandler, Handler, LogArgs, Logger, SharedHandler};
+use crate::{Descriptor, DynHandler, Logger};
 
 /// Identifier for a span.
 ///
@@ -269,46 +269,6 @@ pub struct DetachedLogger<H> {
     handler: H,
     parent_id: Option<SpanId>,
 }
-
-/// An [`OwningSpan`] whose handler is type-erased.
-///
-/// The primary use case is storing a span in a struct whose type cannot name
-/// the concrete handler — a pattern that would otherwise force every struct
-/// in the chain to carry `H: Handler<()>` bounds.
-/// Dropping the struct drops the erased span and emits its exit event on the
-/// boxed handler.
-///
-/// The erased handler carries `Send + Sync` bounds, so this alias can be used
-/// in structs that cross threads or are captured by spawned tasks.
-/// Construction requires the source handler to be `Send + Sync`, which is
-/// always satisfied for handlers obtained via [`SharedHandler`]. Only the
-/// low-level [`OwningSpan::new`] with a non-`Send` handler cannot be erased.
-///
-/// Constructed via [`OwningSpan::into_erased`].
-#[cfg(feature = "alloc")]
-#[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
-pub type TypeErasedOwningSpan = OwningSpan<alloc::boxed::Box<dyn Send + Sync + DynHandler<()>>>;
-
-/// An [`OwningSpan`] whose handler is type-erased and debuggable.
-///
-/// The primary use case is storing a span in a struct whose type cannot name
-/// the concrete handler — a pattern that would otherwise force every struct
-/// in the chain to carry `H: Handler<()>` bounds.
-/// Dropping the struct drops the erased span and emits its exit event on the
-/// boxed handler.
-///
-/// The erased handler carries `Send + Sync` bounds, so this alias can be used
-/// in structs that cross threads or are captured by spawned tasks.
-/// Construction requires the source handler to be `Send + Sync`, which is
-/// always satisfied for handlers obtained via [`SharedHandler`].
-/// Only the low-level [`OwningSpan::new`] with a non-`Send` handler cannot be
-/// erased.
-///
-/// Constructed via [`OwningSpan::into_debuggable_erased`].
-#[cfg(feature = "alloc")]
-#[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
-pub type DebuggableTypeErasedOwningSpan =
-    OwningSpan<alloc::boxed::Box<dyn Send + Sync + crate::DebuggableDynHandler<()>>>;
 
 impl SpanIdGenerator {
     /// Creates a new generator whose first generated ID is `1`.
@@ -625,63 +585,6 @@ where
         self.id
     }
 
-    /// Consumes the span and returns its type-erased form.
-    ///
-    /// The returned [`TypeErasedOwningSpan`] owns the same handler (boxed), the
-    /// same [`Descriptor`], [`SpanId`], and [`SpanKind`], but narrows the
-    /// handler to `dyn DynHandler<()> + Send + Sync`. Dropping the erased
-    /// span emits the same [`DynHandler::exit_span`] as dropping the original
-    /// would.
-    ///
-    /// This is the primary way to store an owning span in a struct without
-    /// carrying the concrete handler type as a generic parameter.
-    #[cfg(feature = "alloc")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
-    #[inline]
-    pub fn into_erased(mut self) -> TypeErasedOwningSpan
-    where
-        H: 'static + Send + Sync,
-    {
-        let descriptor = self.descriptor.take();
-        let id = self.id;
-        let handler = alloc::boxed::Box::new(self.drop_into_handler());
-
-        TypeErasedOwningSpan {
-            handler,
-            descriptor,
-            id,
-        }
-    }
-
-    /// Consumes the span and returns its type-erased form with a [`Debug`]able
-    /// handler.
-    ///
-    /// The returned [`DebuggableTypeErasedOwningSpan`] owns the same handler
-    /// (boxed), the same [`Descriptor`], [`SpanId`], and [`SpanKind`], but
-    /// narrows the handler to `dyn DynHandler<()> + Send + Sync`. Dropping
-    /// the erased span emits the same [`DynHandler::exit_span`] as dropping
-    /// the original would.
-    ///
-    /// This is the primary way to store an owning span in a struct without
-    /// carrying the concrete handler type as a generic parameter.
-    #[cfg(feature = "alloc")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
-    #[inline]
-    pub fn into_debuggable_erased(mut self) -> DebuggableTypeErasedOwningSpan
-    where
-        H: 'static + Send + Sync + Debug,
-    {
-        let descriptor = self.descriptor.take();
-        let id = self.id;
-        let handler = alloc::boxed::Box::new(self.drop_into_handler());
-
-        DebuggableTypeErasedOwningSpan {
-            handler,
-            descriptor,
-            id,
-        }
-    }
-
     /// Forgets the span, preventing its exit event from being emitted when
     /// dropped.
     ///
@@ -734,154 +637,154 @@ where
     }
 }
 
-impl<H, LazyArgs> DeferredSpan<H, LazyArgs>
-where
-    H: Handler<()>,
-{
-    /// Creates a deferred span from an owned handler, a descriptor, a lazy
-    /// argument factory, and an optional parent span ID.
-    ///
-    /// The argument factory is invoked at [`enter`] time, so any expression
-    /// evaluation or side effects it triggers are deferred along with the span
-    /// itself.
-    ///
-    /// [`enter`]: Self::enter
-    #[inline]
-    pub const fn new(
-        handler: H,
-        descriptor: &'static Descriptor,
-        lazy_args: LazyArgs,
-        parent_id: Option<SpanId>,
-    ) -> Self {
-        Self {
-            handler,
-            descriptor_and_lazy_args: Some((descriptor, lazy_args)),
-            parent_id,
-        }
-    }
+// impl<H, LazyArgs> DeferredSpan<H, LazyArgs>
+// where
+//     H: Handler<()>,
+// {
+//     /// Creates a deferred span from an owned handler, a descriptor, a lazy
+//     /// argument factory, and an optional parent span ID.
+//     ///
+//     /// The argument factory is invoked at [`enter`] time, so any expression
+//     /// evaluation or side effects it triggers are deferred along with the span
+//     /// itself.
+//     ///
+//     /// [`enter`]: Self::enter
+//     #[inline]
+//     pub const fn new(
+//         handler: H,
+//         descriptor: &'static Descriptor,
+//         lazy_args: LazyArgs,
+//         parent_id: Option<SpanId>,
+//     ) -> Self {
+//         Self {
+//             handler,
+//             descriptor_and_lazy_args: Some((descriptor, lazy_args)),
+//             parent_id,
+//         }
+//     }
 
-    /// Returns the static descriptor for this span, if any.
-    #[inline]
-    #[must_use]
-    pub const fn descriptor(&self) -> Option<&'static Descriptor> {
-        match self.descriptor_and_lazy_args {
-            Some((descriptor, _)) => Some(descriptor),
-            None => None,
-        }
-    }
+//     /// Returns the static descriptor for this span, if any.
+//     #[inline]
+//     #[must_use]
+//     pub const fn descriptor(&self) -> Option<&'static Descriptor> {
+//         match self.descriptor_and_lazy_args {
+//             Some((descriptor, _)) => Some(descriptor),
+//             None => None,
+//         }
+//     }
 
-    /// Returns the parent span ID, or `None` if the logger this span was
-    /// created from was not associated with a span.
-    #[inline]
-    #[must_use]
-    pub const fn parent_id(&self) -> Option<SpanId> {
-        self.parent_id
-    }
+//     /// Returns the parent span ID, or `None` if the logger this span was
+//     /// created from was not associated with a span.
+//     #[inline]
+//     #[must_use]
+//     pub const fn parent_id(&self) -> Option<SpanId> {
+//         self.parent_id
+//     }
 
-    /// Materializes the span with [`SpanKind::Detached`] and returns an
-    /// [`OwningSpan`] that emits [`DynHandler::exit_span`] on drop.
-    ///
-    /// If [`Handler::try_enable`] returns `None`, or [`forget`] has been
-    /// called, no events are emitted and the returned [`OwningSpan`]
-    /// is transparent: it propagates the parent [`SpanId`] to events and
-    /// child spans but emits no enter/exit events of its own.
-    ///
-    /// # Span kind
-    ///
-    /// The materialized span is always reported as [`SpanKind::Detached`],
-    /// never [`SpanKind::Nested`].
-    /// A [`DeferredSpan`] owns a cloned handler, so the span that created it
-    /// is not blocked and may emit events or be closed while the materialized
-    /// span is active. Reporting `Detached` is the only kind compatible with
-    /// that relationship.
-    ///
-    /// To obtain a strictly nested span, materialize the span on the same
-    /// thread as its parent via [`LoggerExt::borrowing_span`], which returns a
-    /// [`BorrowingSpan`] whose lifetime the borrow checker ties to the parent.
-    ///
-    /// If the span is disabled (either because `try_enable` returns `None` or
-    /// `forget` was called), the returned `OwningSpan` is transparent.
-    /// Its `child_borrowing_span_kind()` therefore returns
-    /// `SpanKind::Detached`, matching the enabled branch: a `DeferredSpan`
-    /// holds a cloned handler and cannot produce a `Nested` child that blocks
-    /// the original parent.
-    ///
-    /// [`LoggerExt::borrowing_span`]: crate::LoggerExt::borrowing_span
-    /// [`forget`]: Self::forget
-    #[inline]
-    pub fn enter<'a, Args>(mut self) -> OwningSpan<H>
-    where
-        LazyArgs: FnOnce() -> Args,
-        Args: LogArgs<'a>,
-    {
-        if let Some((descriptor, lazy_args)) = self.descriptor_and_lazy_args
-            && let Some(context) = self.handler.try_enable(descriptor, ())
-        {
-            let span_id = self.handler.generate_span_id();
-            self.handler.enter_span(
-                descriptor,
-                (lazy_args)(),
-                self.parent_id,
-                span_id,
-                SpanKind::Detached,
-                context,
-            );
-            OwningSpan::new(self.handler, Some(descriptor), Some(span_id))
-        } else {
-            OwningSpan::transparent(self.handler, self.parent_id)
-        }
-    }
+//     /// Materializes the span with [`SpanKind::Detached`] and returns an
+//     /// [`OwningSpan`] that emits [`DynHandler::exit_span`] on drop.
+//     ///
+//     /// If [`Handler::try_enable`] returns `None`, or [`forget`] has been
+//     /// called, no events are emitted and the returned [`OwningSpan`]
+//     /// is transparent: it propagates the parent [`SpanId`] to events and
+//     /// child spans but emits no enter/exit events of its own.
+//     ///
+//     /// # Span kind
+//     ///
+//     /// The materialized span is always reported as [`SpanKind::Detached`],
+//     /// never [`SpanKind::Nested`].
+//     /// A [`DeferredSpan`] owns a cloned handler, so the span that created it
+//     /// is not blocked and may emit events or be closed while the materialized
+//     /// span is active. Reporting `Detached` is the only kind compatible with
+//     /// that relationship.
+//     ///
+//     /// To obtain a strictly nested span, materialize the span on the same
+//     /// thread as its parent via [`LoggerExt::borrowing_span`], which returns a
+//     /// [`BorrowingSpan`] whose lifetime the borrow checker ties to the parent.
+//     ///
+//     /// If the span is disabled (either because `try_enable` returns `None` or
+//     /// `forget` was called), the returned `OwningSpan` is transparent.
+//     /// Its `child_borrowing_span_kind()` therefore returns
+//     /// `SpanKind::Detached`, matching the enabled branch: a `DeferredSpan`
+//     /// holds a cloned handler and cannot produce a `Nested` child that blocks
+//     /// the original parent.
+//     ///
+//     /// [`LoggerExt::borrowing_span`]: crate::LoggerExt::borrowing_span
+//     /// [`forget`]: Self::forget
+//     #[inline]
+//     pub fn enter<'a, Args>(mut self) -> OwningSpan<H>
+//     where
+//         LazyArgs: FnOnce() -> Args,
+//         Args: LogArgs<'a>,
+//     {
+//         if let Some((descriptor, lazy_args)) = self.descriptor_and_lazy_args
+//             && let Some(context) = self.handler.try_enable(descriptor, ())
+//         {
+//             let span_id = self.handler.generate_span_id();
+//             self.handler.enter_span(
+//                 descriptor,
+//                 (lazy_args)(),
+//                 self.parent_id,
+//                 span_id,
+//                 SpanKind::Detached,
+//                 context,
+//             );
+//             OwningSpan::new(self.handler, Some(descriptor), Some(span_id))
+//         } else {
+//             OwningSpan::transparent(self.handler, self.parent_id)
+//         }
+//     }
 
-    /// Suppresses span events on materialization.
-    ///
-    /// After this call, [`enter`] returns a transparent [`OwningSpan`] that
-    /// propagates the parent [`SpanId`] to events and child spans but emits no
-    /// enter/exit events of its own.
-    ///
-    /// [`enter`]: Self::enter
-    #[inline]
-    pub fn forget(&mut self) {
-        self.descriptor_and_lazy_args = None;
-    }
+//     /// Suppresses span events on materialization.
+//     ///
+//     /// After this call, [`enter`] returns a transparent [`OwningSpan`] that
+//     /// propagates the parent [`SpanId`] to events and child spans but emits no
+//     /// enter/exit events of its own.
+//     ///
+//     /// [`enter`]: Self::enter
+//     #[inline]
+//     pub fn forget(&mut self) {
+//         self.descriptor_and_lazy_args = None;
+//     }
 
-    /// Discards the deferred span without materializing it and returns the
-    /// owned handler.
-    #[inline]
-    #[must_use]
-    pub fn into_handler(self) -> H {
-        self.handler
-    }
-}
+//     /// Discards the deferred span without materializing it and returns the
+//     /// owned handler.
+//     #[inline]
+//     #[must_use]
+//     pub fn into_handler(self) -> H {
+//         self.handler
+//     }
+// }
 
-impl<H> DetachedLogger<H>
-where
-    H: SharedHandler<()>,
-{
-    /// Creates a detached context from an owned handler and an optional parent
-    /// span ID.
-    #[inline]
-    pub const fn new(handler: H, parent_id: Option<SpanId>) -> Self {
-        Self { handler, parent_id }
-    }
+// impl<H> DetachedLogger<H>
+// where
+//     H: SharedHandler<()>,
+// {
+//     /// Creates a detached context from an owned handler and an optional parent
+//     /// span ID.
+//     #[inline]
+//     pub const fn new(handler: H, parent_id: Option<SpanId>) -> Self {
+//         Self { handler, parent_id }
+//     }
 
-    /// Creates a detached context from a cloned handler and no parent span ID.
-    #[inline]
-    pub const fn transparent(handler: H) -> Self {
-        Self::new(handler, None)
-    }
+//     /// Creates a detached context from a cloned handler and no parent span ID.
+//     #[inline]
+//     pub const fn transparent(handler: H) -> Self {
+//         Self::new(handler, None)
+//     }
 
-    /// Returns the parent span ID, or `None` for a root context.
-    #[inline]
-    pub const fn parent_id(&self) -> Option<SpanId> {
-        self.parent_id
-    }
+//     /// Returns the parent span ID, or `None` for a root context.
+//     #[inline]
+//     pub const fn parent_id(&self) -> Option<SpanId> {
+//         self.parent_id
+//     }
 
-    /// Discards the context and returns the owned handler.
-    #[inline]
-    pub fn into_handler(self) -> H {
-        self.handler
-    }
-}
+//     /// Discards the context and returns the owned handler.
+//     #[inline]
+//     pub fn into_handler(self) -> H {
+//         self.handler
+//     }
+// }
 
 impl<H> Drop for BorrowingSpan<'_, H>
 where
@@ -912,106 +815,106 @@ where
     }
 }
 
-impl<H> Logger for BorrowingSpan<'_, H>
-where
-    H: SharedHandler<()>,
-{
-    type Handler = H;
+// impl<H> Logger for BorrowingSpan<'_, H>
+// where
+//     H: SharedHandler<()>,
+// {
+//     type Handler = H;
 
-    #[inline]
-    fn handler_ref(&self) -> &Self::Handler {
-        &*self.handler
-    }
+//     #[inline]
+//     fn handler_ref(&self) -> &Self::Handler {
+//         &*self.handler
+//     }
 
-    #[inline]
-    fn handler_mut(&mut self) -> &mut Self::Handler {
-        &mut *self.handler
-    }
+//     #[inline]
+//     fn handler_mut(&mut self) -> &mut Self::Handler {
+//         &mut *self.handler
+//     }
 
-    #[inline]
-    fn span_id(&self) -> Option<SpanId> {
-        self.id
-    }
+//     #[inline]
+//     fn span_id(&self) -> Option<SpanId> {
+//         self.id
+//     }
 
-    #[inline]
-    fn child_borrowing_span_kind(&self) -> SpanKind {
-        if self.descriptor.is_none() {
-            // Transparent span: a pass-through proxy.
-            // Propagate the inherited kind so a proxy created from a
-            // `DetachedLogger` still produces `Detached` children.
-            self.kind
-        } else {
-            // Real span: children borrow `self` mutably, so they cannot outlive
-            // it and `self` cannot emit events while they are active.
-            SpanKind::Nested
-        }
-    }
-}
+//     #[inline]
+//     fn child_borrowing_span_kind(&self) -> SpanKind {
+//         if self.descriptor.is_none() {
+//             // Transparent span: a pass-through proxy.
+//             // Propagate the inherited kind so a proxy created from a
+//             // `DetachedLogger` still produces `Detached` children.
+//             self.kind
+//         } else {
+//             // Real span: children borrow `self` mutably, so they cannot outlive
+//             // it and `self` cannot emit events while they are active.
+//             SpanKind::Nested
+//         }
+//     }
+// }
 
-impl<H> Logger for OwningSpan<H>
-where
-    H: SharedHandler<()>,
-{
-    type Handler = H;
+// impl<H> Logger for OwningSpan<H>
+// where
+//     H: SharedHandler<()>,
+// {
+//     type Handler = H;
 
-    #[inline]
-    fn handler_ref(&self) -> &Self::Handler {
-        &self.handler
-    }
+//     #[inline]
+//     fn handler_ref(&self) -> &Self::Handler {
+//         &self.handler
+//     }
 
-    #[inline]
-    fn handler_mut(&mut self) -> &mut Self::Handler {
-        &mut self.handler
-    }
+//     #[inline]
+//     fn handler_mut(&mut self) -> &mut Self::Handler {
+//         &mut self.handler
+//     }
 
-    #[inline]
-    fn span_id(&self) -> Option<SpanId> {
-        self.id
-    }
+//     #[inline]
+//     fn span_id(&self) -> Option<SpanId> {
+//         self.id
+//     }
 
-    #[inline]
-    fn child_borrowing_span_kind(&self) -> SpanKind {
-        if self.descriptor.is_none() {
-            // Transparent owning span is detached from its parent, so its
-            // child span kind is `Detached`.
-            SpanKind::Detached
-        } else {
-            // Real span: children borrow `self` mutably, so they cannot outlive
-            // it and `self` cannot emit events while they are active.
-            SpanKind::Nested
-        }
-    }
-}
+//     #[inline]
+//     fn child_borrowing_span_kind(&self) -> SpanKind {
+//         if self.descriptor.is_none() {
+//             // Transparent owning span is detached from its parent, so its
+//             // child span kind is `Detached`.
+//             SpanKind::Detached
+//         } else {
+//             // Real span: children borrow `self` mutably, so they cannot outlive
+//             // it and `self` cannot emit events while they are active.
+//             SpanKind::Nested
+//         }
+//     }
+// }
 
-impl<H> Logger for DetachedLogger<H>
-where
-    H: SharedHandler<()>,
-{
-    type Handler = H;
+// impl<H> Logger for DetachedLogger<H>
+// where
+//     H: SharedHandler<()>,
+// {
+//     type Handler = H;
 
-    #[inline]
-    fn handler_ref(&self) -> &Self::Handler {
-        &self.handler
-    }
+//     #[inline]
+//     fn handler_ref(&self) -> &Self::Handler {
+//         &self.handler
+//     }
 
-    #[inline]
-    fn handler_mut(&mut self) -> &mut Self::Handler {
-        &mut self.handler
-    }
+//     #[inline]
+//     fn handler_mut(&mut self) -> &mut Self::Handler {
+//         &mut self.handler
+//     }
 
-    #[inline]
-    fn span_id(&self) -> Option<SpanId> {
-        self.parent_id
-    }
+//     #[inline]
+//     fn span_id(&self) -> Option<SpanId> {
+//         self.parent_id
+//     }
 
-    #[inline]
-    fn child_borrowing_span_kind(&self) -> SpanKind {
-        // The context is a proxy for a span living elsewhere.
-        // The span that produced the context is not blocked by children created
-        // here, so children are `Detached` from the parent's perspective.
-        SpanKind::Detached
-    }
-}
+//     #[inline]
+//     fn child_borrowing_span_kind(&self) -> SpanKind {
+//         // The context is a proxy for a span living elsewhere.
+//         // The span that produced the context is not blocked by children created
+//         // here, so children are `Detached` from the parent's perspective.
+//         SpanKind::Detached
+//     }
+// }
 
 /// Formats the span ID as its numeric value, without a prefix or the
 /// `SpanId(...)` wrapper that [`Debug`] prints.
