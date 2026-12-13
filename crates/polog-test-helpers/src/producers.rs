@@ -1,16 +1,13 @@
 use core::hint::black_box;
 use std::sync::{Arc, Barrier};
 
-use polog::{Logger, LoggerExt};
+use polog::Logger;
 
 pub const FILE: &str = file!();
 pub const PRODUCE_LOGS_BASE_LINE: u32 = 25;
 
 #[inline]
-pub fn produce_logs<L>(logger: &mut L, custom_level: polog::Level)
-where
-    L: Logger,
-{
+pub fn produce_logs(logger: &mut Logger, custom_level: polog::Level) {
     #[derive(Debug)]
     struct Custom<T>(T, T, T, T, T, T);
 
@@ -74,10 +71,7 @@ where
 
 #[expect(clippy::unwrap_used, reason = "okay in tests")]
 #[inline]
-pub fn produce_spanned_logs<L>(logger: &mut L)
-where
-    L: Logger,
-{
+pub fn produce_spanned_logs(logger: &mut Logger) {
     polog::error!(logger, "Some error!"; 2 * 3);
     let mut logger = polog::info_span!(logger, "Info span."; qwe = "asd");
     polog::warn!(&mut logger, "Some warn!"; 3 * 4);
@@ -87,7 +81,7 @@ where
     let barrier3 = Arc::new(Barrier::new(2));
 
     let handle1 = std::thread::spawn({
-        let mut logger = logger.detach();
+        let mut logger = logger.transparent_span();
         let barrier1 = Arc::clone(&barrier1);
         let barrier2 = Arc::clone(&barrier2);
         move || {
@@ -110,7 +104,7 @@ where
     let _ = barrier1.wait(); // Wait for the first thread to start.
 
     let handle2 = std::thread::spawn({
-        let mut logger = logger.detach();
+        let mut logger = logger.transparent_span();
         let barrier3 = Arc::clone(&barrier3);
         move || {
             let mut logger =

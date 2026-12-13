@@ -348,7 +348,7 @@ macro_rules! propagate_base_handler_impl {
     }
 }
 
-macro_rules! propagate_dyn_handler_impl {
+macro_rules! propagate_handler_impl {
     (
         impl ( $($tt:tt)* ) Handler<$context:ty> for $ty:ty where ( $($bounds:tt)* ),
         impl ($via:ty) $self:tt => $expr:expr $(,)?
@@ -482,7 +482,7 @@ mod alloc_impls {
         impl (H) self => **self
     );
 
-    propagate_dyn_handler_impl!(
+    propagate_handler_impl!(
         impl (H, Context) Handler<Context> for Box<H>
         where (
             H: ?Sized + Handler<Context>,
@@ -499,7 +499,7 @@ mod alloc_impls {
         impl (H) self => &**self
     );
 
-    propagate_dyn_handler_impl!(
+    propagate_handler_impl!(
         impl (H, Context) Handler<Context> for Arc<H>
         where (
             H: ?Sized + Send + Sync,
@@ -516,15 +516,14 @@ mod tests {
     use alloc::sync::Arc;
 
     use crate::{
-        BaseHandler, Descriptor, Discard, Handler, Level, SpanLevel, log, log_descriptor_ref, span,
+        BaseHandler, Descriptor, Discard, Level, Logger, SpanLevel, log, log_descriptor_ref, span,
     };
 
-    #[expect(clippy::mut_mut, reason = "explicitly tested")]
     #[test]
     #[should_panic(expected = "FATAL at root span")]
     fn test_handler_panic() {
         const DESC: &Descriptor = log_descriptor_ref!(Level::Fatal, "Descriptor");
-        BaseHandler::panic(&mut &mut Discard, DESC, None);
+        BaseHandler::panic(&Discard, DESC, None);
     }
 
     #[test]
@@ -536,17 +535,19 @@ mod tests {
         drop(span);
     }
 
-    #[expect(clippy::mut_mut, reason = "explicitly tested")]
     #[cfg(feature = "alloc")]
     #[test]
     fn test_handler_by_ref_alloc() {
-        use crate::{Handler, SpanKind};
+        use core::num::NonZero;
+
+        use crate::{Handler, SpanId};
 
         const DESC: &Descriptor = log_descriptor_ref!(Level::Info, "Descriptor");
 
-        let logger = Logger::new(Discard);
-        log!(&mut Box::new(logger), Level::Info, "Message");
-        log!(&mut Arc::new(logger), Level::Info, "Message");
+        let span_id_generator = SpanIdGenerator::new();
+
+        log!(&mut Logger::new(Box::new(Discard)), Level::Info, "Message");
+        log!(&mut Logger::new(Arc::new(Discard)), Level::Info, "Message");
 
         let mut logger = Logger::new(Box::new(Discard));
         let mut span = span!(&mut logger, SpanLevel::Info, "Message");
@@ -558,28 +559,27 @@ mod tests {
         log!(&mut span, Level::Info, "Message");
         drop(span);
 
-        let logger = Discard;
-        let logger = Arc::new(logger);
-        let mut logger = Box::new(logger);
-        let mut logger: &mut Box<Arc<Discard>> = &mut logger;
+        let handler = Discard;
+        let handler = Arc::new(handler);
+        let mut handler = Box::new(handler);
 
-        BaseHandler::flush_blocking(&mut logger); // No-op.
-        BaseHandler::flush_on_panic(&mut logger); // No-op.
+        BaseHandler::flush_blocking(&mut handler); // No-op.
+        BaseHandler::flush_on_panic(&mut handler); // No-op.
         assert_eq!(
-            BaseHandler::should_panic_on_bug(&logger, DESC, None),
+            BaseHandler::should_panic_on_bug(&handler, DESC, None),
             cfg!(debug_assertions)
         );
-        let span_id1 = BaseHandler::span_id_generator(&logger);
-        let span_id2 = BaseHandler::span_id_generator(&logger);
-        assert_ne!(span_id1, span_id2);
 
-        assert_eq!(Handler::is_enabled(&logger, DESC, &()), false);
+        let span_id1 = span_id_generator.generate();
+        let span_id2 = span_id_generator.generate();
 
-        Handler::exit_span(&mut logger, DESC, span_id1, ());
+        assert_eq!(Handler::is_enabled(&handler, DESC, &()), false);
 
-        Handler::enter_poll_span(&mut logger, DESC, span_id2, ());
-        Handler::pending_poll_span(&mut logger, DESC, span_id2, ());
-        Handler::enter_poll_span(&mut logger, DESC, span_id2, ());
-        Handler::ready_poll_span(&mut logger, DESC, span_id2, ());
+        Handler::exit_span(&mut handler, DESC, span_id1, ());
+
+        Handler::enter_poll_span(&mut handler, DESC, span_id2, ());
+        Handler::pending_poll_span(&mut handler, DESC, span_id2, ());
+        Handler::enter_poll_span(&mut handler, DESC, span_id2, ());
+        Handler::ready_poll_span(&mut handler, DESC, span_id2, ());
     }
 }

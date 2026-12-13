@@ -6,14 +6,12 @@ use std::sync::Arc;
 /// Returns an error if the thread panicked.
 #[expect(clippy::unwrap_used, reason = "okay in tests")]
 #[inline]
-pub fn catch_unwind_on_thread<L, F, T>(logger: &L, func: F) -> Result<T, String>
+pub fn catch_unwind_on_thread<F, T>(func: F) -> Result<T, String>
 where
-    L: 'static + Send + polog::Logger + Clone,
-    F: 'static + Send + FnOnce(L) -> T,
+    F: 'static + Send + FnOnce() -> T,
     T: 'static + Send,
 {
-    let logger = logger.clone();
-    let handle = std::thread::spawn(move || func(logger));
+    let handle = std::thread::spawn(func);
     handle
         .join()
         .map_err(|err| try_any_as_str(&*err).unwrap().to_owned())

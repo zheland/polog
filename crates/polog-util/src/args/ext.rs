@@ -5,10 +5,7 @@
 
 use core::any::Any;
 
-use polog::{
-    DebuggableMixedArgs, DebuggableMixedArgsBuilder, DisplayableMixedArgs,
-    DisplayableMixedArgsBuilder, DynMixedArgs, MixedArgs,
-};
+use polog::{DebuggableMixedArgs, DebuggableMixedArgsBuilder, DynMixedArgs, MixedArgs};
 
 /// Extension methods for heterogeneous argument tuples.
 ///
@@ -104,27 +101,6 @@ impl<T, U> AnyDynMixedArgs<U> for T
 where
     T: Any + DynMixedArgs<U>,
     U: ?Sized,
-{
-}
-
-/// Combines [`Any`] and [`DisplayableMixedArgs`] so a displayable
-/// heterogeneous tuple can be downcast back to a concrete type when needed.
-///
-/// This is automatically implemented for all types that are
-/// `Any + DisplayableMixedArgs<'a>`.
-pub trait AnyDisplayableMixedArgs<'a>: Any + DisplayableMixedArgs<'a> {}
-
-impl<'a, T> AnyDisplayableMixedArgs<'a> for T where T: ?Sized + Any + DisplayableMixedArgs<'a> {}
-
-/// Combines [`Any`] and [`DisplayableMixedArgsBuilder`] so a displayable
-/// argument tuple builder can be downcast back to a concrete type when needed.
-///
-/// This is automatically implemented for all types that are
-/// `Any + DisplayableMixedArgsBuilder<'a>`.
-pub trait AnyDisplayableMixedArgsBuilder<'a>: Any + DisplayableMixedArgsBuilder<'a> {}
-
-impl<'a, T> AnyDisplayableMixedArgsBuilder<'a> for T where
-    T: ?Sized + Any + DisplayableMixedArgsBuilder<'a>
 {
 }
 

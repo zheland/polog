@@ -1409,7 +1409,6 @@ mod tests {
         assert!(().dyn_debug_fmt_nth(&mut unused, 0).is_none());
         assert!(().dyn_display_fmt_nth(&mut unused, 0).is_none());
         assert!(().debug_fmt_nth(&mut unused, 0).is_none());
-        assert!(().display_fmt_nth(&mut unused, 0).is_none());
 
         let args = &&mut &&mut ();
 
@@ -1423,7 +1422,6 @@ mod tests {
         assert!(args.dyn_debug_fmt_nth(&mut unused, 0).is_none());
         assert!(args.dyn_display_fmt_nth(&mut unused, 0).is_none());
         assert!(args.debug_fmt_nth(&mut unused, 0).is_none());
-        assert!(args.display_fmt_nth(&mut unused, 0).is_none());
 
         #[cfg(feature = "std")]
         {
@@ -1477,7 +1475,6 @@ mod tests {
         arg.dyn_debug_fmt_nth(&mut debug, 0).unwrap().unwrap();
         arg.dyn_display_fmt_nth(&mut display, 0).unwrap().unwrap();
         arg.debug_fmt_nth(&mut debug, 0).unwrap().unwrap();
-        arg.display_fmt_nth(&mut display, 0).unwrap().unwrap();
 
         let arg = &&mut &&mut Arg("abc");
 
@@ -1507,7 +1504,6 @@ mod tests {
         arg.dyn_debug_fmt_nth(&mut debug, 0).unwrap().unwrap();
         arg.dyn_display_fmt_nth(&mut display, 0).unwrap().unwrap();
         arg.debug_fmt_nth(&mut debug, 0).unwrap().unwrap();
-        arg.display_fmt_nth(&mut display, 0).unwrap().unwrap();
 
         assert_eq!(debug, "\"abc\"\"abc\"\"abc\"\"abc\"");
         assert_eq!(display, "abcabcabcabc");
@@ -1658,19 +1654,11 @@ mod tests {
         assert_eq!(format!("{fmt}"), "123");
 
         let mut debug = String::new();
-        let mut display = String::new();
         for i in 0..5 {
             debug_args.debug_fmt_nth(&mut debug, i).unwrap().unwrap();
-            display_args
-                .display_fmt_nth(&mut display, i)
-                .unwrap()
-                .unwrap();
         }
         assert!(debug_args.debug_fmt_nth(&mut debug, 5).is_none());
-        assert!(display_args.display_fmt_nth(&mut display, 5).is_none());
-
         assert_eq!(debug, "true123'b'\"abc\"(123, 234)");
-        assert_eq!(display, "true123babc12345");
 
         let mut debug = String::new();
         let mut display = String::new();
@@ -1803,15 +1791,6 @@ mod tests {
         assert_eq!(B::<dyn fmt::Display>::with_dyn_arg(args12, 13), args13);
         assert_eq!(B::<dyn fmt::Display>::with_dyn_arg(args13, 14), args14);
 
-        assert_eq!(args0.with_displayable_arg(1), args1);
-        assert_eq!(args1.with_displayable_arg(2), args2);
-        assert_eq!(args2.with_displayable_arg(3), args3);
-        assert_eq!(args13.with_displayable_arg(14), args14);
-        assert_eq!(
-            args12_extra_nested.with_displayable_arg(13),
-            args13_extra_nested
-        );
-
         assert_eq!(B::<dyn fmt::Debug>::with_dyn_arg(args0, 1), args1);
         assert_eq!(B::<dyn fmt::Debug>::with_dyn_arg(args1, 2), args2);
         assert_eq!(B::<dyn fmt::Debug>::with_dyn_arg(args2, 3), args3);
@@ -1836,7 +1815,6 @@ mod tests {
 
         assert_eq!(Arg(1).with_arg(2), args2);
         assert_eq!(B::<dyn fmt::Display>::with_dyn_arg(Arg(1), 2), args2);
-        assert_eq!(Arg(1).with_displayable_arg(2), args2);
         assert_eq!(B::<dyn fmt::Debug>::with_dyn_arg(Arg(1), 2), args2);
         assert_eq!(Arg(1).with_debuggable_arg(2), args2);
 
@@ -1859,17 +1837,6 @@ mod tests {
         );
         assert_eq!(
             B::<dyn fmt::Display>::with_dyn_arg(Arc::new(&args2), 3),
-            (Arc::new(&args2), Arg(3))
-        );
-
-        assert_eq!((&&args2).with_displayable_arg(3), (&&args2, Arg(3)));
-        assert_eq!((&mut &args2).with_displayable_arg(3), (&mut &args2, Arg(3)));
-        assert_eq!(
-            (Box::new(&args2)).with_displayable_arg(3),
-            (Box::new(&args2), Arg(3))
-        );
-        assert_eq!(
-            (Arc::new(&args2)).with_displayable_arg(3),
             (Arc::new(&args2), Arg(3))
         );
 
@@ -1951,19 +1918,38 @@ mod tests {
         }
 
         // A separate function with generic `T: DynMixedArgsBuilder<dyn
-        // Display>` ensures the test can only rely on the
-        // `DynMixedArgsBuilder<dyn Display>` trait.
-        fn check_static_display<'a, T>(data: &T)
+        // Debug>` ensures the test can only rely on the
+        // `DynMixedArgsBuilder<dyn Debug>` trait.
+        fn check_dyn_debug<T>(data: &T)
         where
-            T: DisplayableMixedArgs<'a>,
+            T: DynMixedArgs<dyn fmt::Debug>,
+        {
+            use core::fmt::Write;
+
+            let mut string = String::new();
+            write!(&mut string, "{:?}", data.nth_dyn(0).unwrap()).unwrap();
+            write!(&mut string, "{:?}", data.nth_dyn(1).unwrap()).unwrap();
+            write!(&mut string, "{:?}", data.nth_dyn(2).unwrap()).unwrap();
+            write!(&mut string, "{:?}", data.nth_dyn(3).unwrap()).unwrap();
+            assert!(data.nth_dyn(4).is_none());
+            assert!(data.nth_dyn(5).is_none());
+            assert_eq!(string.as_str(), "12trueaHello World");
+        }
+
+        // A separate function with generic `T: DynMixedArgsBuilder<dyn
+        // Debug>` ensures the test can only rely on the
+        // `DynMixedArgsBuilder<dyn Debug>` trait.
+        fn check_static_debug<'a, T>(data: &T)
+        where
+            T: DebuggableMixedArgs<'a>,
         {
             let mut string = String::new();
-            data.display_fmt_nth(&mut string, 0).unwrap().unwrap();
-            data.display_fmt_nth(&mut string, 1).unwrap().unwrap();
-            data.display_fmt_nth(&mut string, 2).unwrap().unwrap();
-            data.display_fmt_nth(&mut string, 3).unwrap().unwrap();
-            assert_eq!(data.display_fmt_nth(&mut string, 4), None);
-            assert_eq!(data.display_fmt_nth(&mut string, 5), None);
+            data.debug_fmt_nth(&mut string, 0).unwrap().unwrap();
+            data.debug_fmt_nth(&mut string, 1).unwrap().unwrap();
+            data.debug_fmt_nth(&mut string, 2).unwrap().unwrap();
+            data.debug_fmt_nth(&mut string, 3).unwrap().unwrap();
+            assert_eq!(data.debug_fmt_nth(&mut string, 4), None);
+            assert_eq!(data.debug_fmt_nth(&mut string, 5), None);
             assert_eq!(string.as_str(), "12trueaHello World");
         }
 
@@ -1985,7 +1971,8 @@ mod tests {
             ((),),
         );
         check_dyn_display(&data);
-        check_static_display(&data);
+        check_dyn_debug(&data);
+        check_static_debug(&data);
 
         let data = (
             (Arg(12_i64), (), (((Arg(true),), ()),)),

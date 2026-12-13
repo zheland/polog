@@ -5,7 +5,7 @@ use core::cell::RefCell;
 use core::fmt;
 use std::thread_local;
 
-use polog::{SharedHandler, SpanId};
+use polog::{Handler, SpanId};
 
 use crate::util::MaybeStaticStr;
 use crate::{
@@ -85,7 +85,7 @@ impl<H> TracingBridge<H> {
     #[inline]
     pub fn try_install_global(self) -> Result<(), tracing_0_1::subscriber::SetGlobalDefaultError>
     where
-        H: SharedHandler<()> + ExternalHandler<()>,
+        H: Handler<()> + ExternalHandler<()>,
     {
         tracing_0_1::subscriber::set_global_default(self)
     }
@@ -140,7 +140,7 @@ struct EnterFrame {
 
 impl<H> tracing_0_1::Subscriber for TracingBridge<H>
 where
-    H: SharedHandler<()> + ExternalHandler<()>,
+    H: Handler<()> + ExternalHandler<()>,
 {
     #[inline]
     fn register_callsite(

@@ -67,7 +67,7 @@ macro_rules! span {
                 &mut args,
             )
         } else {
-            $crate::LoggerExt::transparent_borrowing_span(logger)
+            $crate::Logger::transparent_span(logger)
         }
     }};
 }

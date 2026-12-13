@@ -1,0 +1,23 @@
+[package]
+name = "polog-util-test-helpers"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+description = "Polog utilities test helpers"
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+polog = { workspace = true, default-features = false, features = [ "alloc" ] }
+polog-util = { workspace = true, default-features = false, features = [ "alloc" ] }
+
+[badges.maintenance]
+status = "passively-maintained"
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[lints]
+workspace = true

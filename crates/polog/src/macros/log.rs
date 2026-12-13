@@ -217,7 +217,7 @@ macro_rules! __log_fatal_impl {
             ));
             $crate::Logger::log(
                 logger,
-                descriptor,
+                DESCRIPTOR,
                 &mut args,
             );
         }

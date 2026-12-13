@@ -3,10 +3,7 @@
 use core::{fmt, mem};
 use std::sync::{Arc, Mutex};
 
-use polog::{
-    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DisplayableMixedArgs, Handler,
-    LevelFilter, LogArgs, SharedHandler, SpanId, SpanIdGenerator, SpanKind, StaticLogArgs,
-};
+use polog::{BaseHandler, ContextArgs, Descriptor, Handler, LevelFilter, SpanId, SpanIdGenerator};
 use polog_util::{
     BaseExternalHandler, ExternalArgs, ExternalArgsVisitor, ExternalDescriptor, ExternalHandler,
 };

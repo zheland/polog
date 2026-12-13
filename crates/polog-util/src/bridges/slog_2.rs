@@ -2,7 +2,7 @@
 
 use core::error::Error;
 
-use polog::SharedHandler;
+use polog::Handler;
 use slog_2::KV;
 
 use crate::util::MaybeStaticStr;
@@ -58,7 +58,7 @@ impl<H> SlogBridge<H> {
     #[inline]
     pub fn into_slog_logger(self) -> slog_2::Logger
     where
-        H: SharedHandler<()> + ExternalHandler<()>,
+        H: Handler<()> + ExternalHandler<()>,
     {
         slog_2::Logger::root(self, slog_2::o!())
     }
@@ -66,7 +66,7 @@ impl<H> SlogBridge<H> {
 
 impl<H> slog_2::Drain for SlogBridge<H>
 where
-    H: SharedHandler<()> + ExternalHandler<()>,
+    H: Handler<()> + ExternalHandler<()>,
 {
     type Ok = ();
     type Err = slog_2::Never;

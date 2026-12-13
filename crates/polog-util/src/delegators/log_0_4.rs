@@ -1,10 +1,7 @@
 //! Delegators from `polog` to `log` 0.4.x.
 
 use log_0_4 as log;
-use polog::{
-    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DisplayableMixedArgs, Handler,
-    LevelFilter, LogArgs, SharedHandler, SpanId, SpanIdGenerator, SpanKind, StaticLogArgs,
-};
+use polog::{BaseHandler, ContextArgs, Descriptor, Handler, LevelFilter, SpanId, SpanIdGenerator};
 
 use crate::conv::log_0_4::level_into_foreign_approx;
 use crate::util::MaybeStaticStr;
@@ -168,11 +165,6 @@ where
     L: log::Log,
 {
     #[inline]
-    fn span_id_generator(&self) -> SpanId {
-        SPAN_ID_GENERATOR.generate()
-    }
-
-    #[inline]
     fn flush_blocking(&mut self) {
         self.handler.flush();
     }
@@ -188,14 +180,38 @@ where
     L: log::Log,
     Context: ContextArgs,
 {
-    #[inline]
-    fn exit_span(
-        &mut self,
-        _descriptor: &'static Descriptor,
-        _span_id: SpanId,
-        _span_kind: SpanKind,
-        _context: Context,
+    fn is_enabled(&self, descriptor: &'static Descriptor, context: &Context) -> bool {
+        is_enabled(&self.handler, descriptor)
+    }
+
+    fn log(
+        &self,
+        descriptor: &'static Descriptor,
+        args: &mut (dyn '_ + polog::DynLogArgs<'_>),
+        span_id: Option<SpanId>,
+        context: Context,
     ) {
+        log(&self.handler, descriptor, &args);
+    }
+
+    fn enter_span(
+        &self,
+        descriptor: &'static Descriptor,
+        args: &mut (dyn '_ + polog::DynLogArgs<'_>),
+        parent_span_id: Option<SpanId>,
+        span_id: SpanId,
+        context: Context,
+    ) {
+        if self.flags.contains(ViaLogFlags::LOG_ENTER_SPAN) {
+            // `log` has no span lifecycle.
+            // Log the span entry as a regular record so the span's message and
+            // args are at least visible.
+            log(&self.handler, descriptor, &args);
+        }
+    }
+
+    #[inline]
+    fn exit_span(&mut self, _descriptor: &'static Descriptor, _span_id: SpanId, _context: Context) {
     }
 
     #[inline]
@@ -224,131 +240,6 @@ where
         _context: Context,
     ) {
     }
-}
-
-impl<L, Context> Handler<Context> for ViaLog<L>
-where
-    L: log::Log,
-    Context: ContextArgs,
-{
-    type EnrichedContext = Context;
-
-    #[inline]
-    fn try_enable(
-        &self,
-        descriptor: &'static Descriptor,
-        context: Context,
-    ) -> Option<Self::EnrichedContext> {
-        is_enabled(&self.handler, descriptor).then_some(context)
-    }
-
-    #[inline]
-    fn log<'a, Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        _span_id: Option<SpanId>,
-        _context: Context,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        log(&self.handler, descriptor, &args);
-    }
-
-    #[inline]
-    fn enter_span<'a, Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        _parent_span_id: Option<SpanId>,
-        _span_id: SpanId,
-        _span_kind: SpanKind,
-        _context: Context,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        if self.flags.contains(ViaLogFlags::LOG_ENTER_SPAN) {
-            // `log` has no span lifecycle.
-            // Log the span entry as a regular record so the span's message and
-            // args are at least visible.
-            log(&self.handler, descriptor, &args);
-        }
-    }
-
-    #[inline]
-    fn log_static<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        _span_id: Option<SpanId>,
-        _context: Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        log(&self.handler, descriptor, &args);
-    }
-
-    #[inline]
-    fn enter_span_static<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        _parent_span_id: Option<SpanId>,
-        _span_id: SpanId,
-        _span_kind: SpanKind,
-        _context: Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        // `log` has no span lifecycle.
-        // Log the span entry as a regular record so the span's message and
-        // args are at least visible.
-        log(&self.handler, descriptor, &args);
-    }
-}
-
-impl<L, Context> BorrowingHandler<Context> for ViaLog<L>
-where
-    L: log::Log,
-    Context: ContextArgs,
-{
-    #[inline]
-    fn log_borrowed<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: &Args,
-        _span_id: Option<SpanId>,
-        _context: &Context,
-    ) where
-        Args: StaticLogArgs,
-    {
-        log(&self.handler, descriptor, args);
-    }
-
-    #[inline]
-    fn enter_span_borrowed<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: &Args,
-        _parent_span_id: Option<SpanId>,
-        __span_id: SpanId,
-        _span_kind: SpanKind,
-        _context: &Context,
-    ) where
-        Args: StaticLogArgs,
-    {
-        // `log` has no span lifecycle.
-        // Log the span entry as a regular record so the span's message and
-        // args are at least visible.
-        log(&self.handler, descriptor, args);
-    }
-}
-
-impl<L, Context> SharedHandler<Context> for ViaLog<L>
-where
-    L: 'static + Send + Sync + Clone + log::Log,
-    Context: ContextArgs,
-{
 }
 
 impl<L> BaseExternalHandler for ViaLog<L>
@@ -489,10 +380,9 @@ where
 }
 
 #[inline]
-fn log<'a, L, Args>(log: &L, descriptor: &'static Descriptor, args: &Args)
+fn log<'a, L>(log: &L, descriptor: &'static Descriptor, args: &mut (dyn '_ + polog::DynLogArgs<'_>))
 where
     L: log::Log,
-    Args: DisplayableMixedArgs<'a>,
 {
     let metadata = build_metadata(descriptor);
 
@@ -611,15 +501,14 @@ where
 }
 
 #[derive(Copy, Clone, Debug)]
-struct ArgsVisitor<'a, T> {
+struct ArgsVisitor<'a> {
     keys: &'static [&'static str],
-    values: &'a T,
+    values: &'a (dyn 'a + polog::DynLogArgs<'a>),
 }
 
-impl<'a, 'b, T> log::kv::Source for ArgsVisitor<'a, T>
+impl<'a, 'b> log::kv::Source for ArgsVisitor<'a>
 where
     'b: 'a,
-    T: DisplayableMixedArgs<'b>,
 {
     fn visit<'kvs>(
         &'kvs self,
@@ -761,7 +650,7 @@ mod tests {
     use core::mem;
 
     use parking_lot::Mutex;
-    use polog::{Logger, LoggerExt, PollInstrument};
+    use polog::{Logger, PollInstrument};
 
     use crate::delegators::log_0_4::{ViaLog, ViaLogFlags};
 
@@ -1007,7 +896,7 @@ mod tests {
             flags: ViaLogFlags::all(),
         };
 
-        let deferred = polog::deferred_info_span!(&mut logger, "Polled");
+        let deferred = polog::info_span!(&mut logger, "Polled");
         let task = tokio::task::spawn(example_async_fn.poll_instrument(deferred));
         task.await.unwrap();
 
@@ -1030,10 +919,7 @@ mod tests {
         );
     }
 
-    async fn example_async_fn<L>(mut logger: L)
-    where
-        L: Logger,
-    {
+    async fn example_async_fn(mut logger: Logger) {
         polog::info!(&mut logger, "Some warn!"; 3 * 4);
         tokio::task::yield_now().await;
         polog::info!(&mut logger, "Another warn!"; 4 * 5);

@@ -3,12 +3,12 @@
 
 use either_1::Either;
 use polog::{
-    BaseHandler, BorrowingHandler, Descriptor, Discard, Handler, Level, SpanKind,
+    BaseHandler, BorrowingHandler, Descriptor, Discard, Handler, Level, Logger, SpanKind,
     log_descriptor_ref,
 };
 use polog_test_helpers::check_handler;
 use polog_test_helpers::panic::catch_unwind_on_thread;
-use polog_test_helpers::tracker::Tracker;
+use polog_util_test_helpers::tracker::Tracker;
 
 #[test]
 fn test_either() {
@@ -23,13 +23,15 @@ fn test_either() {
 
     let tracker = Tracker::default();
 
-    let mut logger: Either<Discard, Discard> = Either::Left(Discard);
+    let handler: Either<Discard, Discard> = Either::Left(Discard);
+    let mut logger = Logger::new(handler);
 
     polog::info!(&mut logger, "Message");
     let span = polog::info_span!(&mut logger, "Span");
     drop(span);
 
-    let mut logger: Either<Tracker, Discard> = Either::Left(tracker.clone());
+    let mut handler: Either<Tracker, Discard> = Either::Left(tracker.clone());
+    let mut logger = Logger::new(handler);
 
     polog::info!(&mut logger, "Message");
     let span = polog::info_span!(&mut logger, "Span");
@@ -54,11 +56,18 @@ fn test_either_low_level() {
         let span_id = logger.span_id_generator();
         assert_eq!(tracker.take_events(), ["generate_span_id"]);
 
-        logger.log(TRACE_DESC, (), None, context);
+        logger.log(TRACE_DESC, &mut (), None, context);
         logger.log_static(TRACE_DESC, (), None, context);
         logger.log_borrowed(TRACE_DESC, &(), None, &context);
-        logger.log(TRACE_DESC, (), None, context);
-        logger.enter_span(TRACE_DESC, (), None, span_id, SpanKind::Nested, context);
+        logger.log(TRACE_DESC, &mut (), None, context);
+        logger.enter_span(
+            TRACE_DESC,
+            &mut (),
+            None,
+            span_id,
+            SpanKind::Nested,
+            context,
+        );
         logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
         logger.enter_span_static(TRACE_DESC, (), None, span_id, SpanKind::Nested, context);
         logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
@@ -80,7 +89,14 @@ fn test_either_low_level() {
             ]
         );
 
-        logger.enter_span(TRACE_DESC, (), None, span_id, SpanKind::Nested, context);
+        logger.enter_span(
+            TRACE_DESC,
+            &mut (),
+            None,
+            span_id,
+            SpanKind::Nested,
+            context,
+        );
         logger.enter_poll_span(TRACE_DESC, span_id, ());
         logger.pending_poll_span(TRACE_DESC, span_id, ());
         logger.enter_poll_span(TRACE_DESC, span_id, ());
@@ -98,10 +114,7 @@ fn test_either_low_level() {
             ]
         );
 
-        check_handler::check_basic_dyn_handler_fns(&mut logger);
-        check_handler::check_basic_handler_fns(&mut logger, Some(&context));
-        check_handler::check_basic_borrowing_handler_fns(&mut logger, Some(&context));
-        check_handler::check_basic_shared_handler_fns(&mut logger);
+        check_handler::check_basic_handler_fns(&mut logger);
         drop(tracker.take_events());
     }
 }
@@ -118,11 +131,18 @@ fn test_either_low_level_noop_misused_context() {
         let span_id = logger.span_id_generator();
         assert_eq!(tracker.take_events(), ["generate_span_id"]);
 
-        logger.log(TRACE_DESC, (), None, context);
+        logger.log(TRACE_DESC, &mut (), None, context);
         logger.log_static(TRACE_DESC, (), None, context);
         logger.log_borrowed(TRACE_DESC, &(), None, &context);
-        logger.log(TRACE_DESC, (), None, context);
-        logger.enter_span(TRACE_DESC, (), None, span_id, SpanKind::Nested, context);
+        logger.log(TRACE_DESC, &mut (), None, context);
+        logger.enter_span(
+            TRACE_DESC,
+            &mut (),
+            None,
+            span_id,
+            SpanKind::Nested,
+            context,
+        );
         logger.enter_span_static(TRACE_DESC, (), None, span_id, SpanKind::Nested, context);
         logger.enter_span_borrowed(TRACE_DESC, &(), None, span_id, SpanKind::Nested, &context);
         assert_eq!(tracker.take_events(), [""; 0]);
@@ -160,7 +180,7 @@ fn test_either_panic() {
     let logger2: Either<Tracker, Tracker> = Either::Right(tracker.clone());
 
     for logger in [logger1, logger2] {
-        let _unused = catch_unwind_on_thread(&logger, |mut logger| {
+        let _unused = catch_unwind_on_thread(|| {
             logger.panic(FATAL_DESC, None);
         })
         .unwrap_err();

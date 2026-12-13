@@ -1,6 +1,7 @@
 //! Bridge from `log` 0.4.x to `polog`.
 
-use polog::SharedHandler;
+#[cfg(feature = "alloc")]
+use polog::Handler;
 
 use crate::util::MaybeStaticStr;
 use crate::{
@@ -64,7 +65,7 @@ impl<H> LogBridge<H> {
     #[inline]
     pub fn try_install_global(self) -> Result<(), log_0_4::SetLoggerError>
     where
-        H: SharedHandler<()> + ExternalHandler<()>,
+        H: Handler<()> + ExternalHandler<()>,
     {
         use alloc::boxed::Box;
 
@@ -77,7 +78,7 @@ impl<H> LogBridge<H> {
 
 impl<H> log_0_4::Log for LogBridge<H>
 where
-    H: SharedHandler<()> + ExternalHandler<()>,
+    H: Handler<()> + ExternalHandler<()>,
 {
     // See <https://docs.rs/log/latest/log/trait.Log.html#tymethod.log>
     //

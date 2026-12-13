@@ -4,10 +4,7 @@
 use polog::{Arg, Descriptor, Level, Logger, log_descriptor_ref};
 use polog_test_helpers::accept_all::AcceptAll;
 
-fn choose_descriptor_dynamically<L>(logger: &mut L, kind: usize)
-where
-    L: Logger,
-{
+fn choose_descriptor_dynamically(logger: &mut Logger, kind: usize) {
     static DESCRIPTOR1: &Descriptor =
         log_descriptor_ref!(Level::Error, "Error 1", keys: &["foo", "bar"]);
     static DESCRIPTOR2: &Descriptor =
@@ -22,7 +19,6 @@ where
 
 #[test]
 fn test_choose_descriptor_dynamically() {
-    let mut logger = AcceptAll;
-    choose_descriptor_dynamically(&mut logger, 0);
-    choose_descriptor_dynamically(&mut logger, 1);
+    choose_descriptor_dynamically(&mut Logger::new(AcceptAll), 0);
+    choose_descriptor_dynamically(&mut Logger::new(AcceptAll), 1);
 }

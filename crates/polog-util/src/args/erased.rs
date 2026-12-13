@@ -7,10 +7,10 @@
 use core::fmt::{self, Debug, Display};
 
 use polog::{
-    Arg, DebuggableMixedArgs, DebuggableMixedArgsBuilder, DisplayableMixedArgs,
-    DisplayableMixedArgsBuilder, DynDebuggableMixedArgs, DynDisplayableMixedArgs, DynMixedArgs,
-    DynMixedArgsBuilder, IntoSendable, MixedArgs, MixedArgsBuilder, StaticTypeMetadata,
-    TemporaryIntoSendable, TemporaryToSendable, ToSendable, TypeMetadata,
+    Arg, DebuggableMixedArgs, DebuggableMixedArgsBuilder, DynArg, DynDebuggableMixedArgs,
+    DynDisplayableMixedArgs, DynMixedArgs, DynMixedArgsBuilder, IntoSendable, MixedArgs,
+    MixedArgsBuilder, StaticTypeMetadata, TemporaryIntoSendable, TemporaryToSendable, ToSendable,
+    TypeMetadata,
 };
 
 #[cfg(feature = "alloc")]
@@ -28,15 +28,6 @@ use crate::args::AnyDebuggableMixedArgs;
 pub struct TypeErasedArgs<T>(pub T)
 where
     T: ?Sized;
-
-/// A reference-counted, type-erased, `'static + Send + Sync` log argument
-/// tuple.
-///
-/// The wrapped `Arc` implements [`DisplayableMixedArgs`], so the tuple can be
-/// formatted after being sent to another thread.
-#[cfg(feature = "alloc")]
-pub type TypeErasedArcLogArgs =
-    TypeErasedArgs<alloc::sync::Arc<dyn 'static + Send + Sync + DisplayableMixedArgs<'static>>>;
 
 /// A reference-counted, type-erased, `'static + Send + Sync` context argument
 /// tuple.
@@ -118,12 +109,12 @@ where
     type WithDynArg<V>
         = (Self, Arg<V>)
     where
-        V: Arg<U>;
+        V: DynArg<U>;
 
     #[inline]
     fn with_dyn_arg<V>(self, arg: V) -> Self::WithDynArg<V>
     where
-        V: Arg<U>,
+        V: DynArg<U>,
     {
         (self, Arg(arg))
     }
@@ -140,37 +131,6 @@ where
         index: usize,
     ) -> Option<Result<(), fmt::Error>> {
         self.0.dyn_display_fmt_nth(writer, index)
-    }
-}
-
-impl<'a, T> DisplayableMixedArgs<'a> for TypeErasedArgs<T>
-where
-    T: ?Sized + DynDisplayableMixedArgs<'a>,
-{
-    #[inline]
-    fn display_fmt_nth<W>(&self, writer: &mut W, index: usize) -> Option<Result<(), fmt::Error>>
-    where
-        W: fmt::Write,
-    {
-        self.0.dyn_display_fmt_nth(writer, index)
-    }
-}
-
-impl<'a, T> DisplayableMixedArgsBuilder<'a> for TypeErasedArgs<T>
-where
-    T: DynDisplayableMixedArgs<'a>,
-{
-    type WithDisplayableArg<U>
-        = (Self, Arg<U>)
-    where
-        U: 'a + Display;
-
-    #[inline]
-    fn with_displayable_arg<U>(self, arg: U) -> Self::WithDisplayableArg<U>
-    where
-        U: 'a + Display,
-    {
-        (self, Arg(arg))
     }
 }
 
@@ -279,38 +239,14 @@ mod tests {
     use core::fmt;
 
     use polog::{
-        Arg, ContextArgs, DebuggableMixedArgs, DebuggableMixedArgsBuilder, DisplayableMixedArgs,
-        DisplayableMixedArgsBuilder, DynDebuggableMixedArgs, DynDisplayableMixedArgs, DynMixedArgs,
-        DynMixedArgsBuilder, IntoSendable, LogArgs, MixedArgs, MixedArgsBuilder,
-        StaticTypeMetadata, TemporaryIntoSendable, TypeMetadata,
+        Arg, ContextArgs, DebuggableMixedArgs, DebuggableMixedArgsBuilder, DynDebuggableMixedArgs,
+        DynDisplayableMixedArgs, DynMixedArgs, DynMixedArgsBuilder, IntoSendable, MixedArgs,
+        MixedArgsBuilder, StaticTypeMetadata, TemporaryIntoSendable, TypeMetadata,
     };
     #[cfg(not(miri))]
     use polog::{TemporaryToSendable, ToSendable};
 
-    use crate::args::{TypeErasedArcContextArgs, TypeErasedArcLogArgs, TypeErasedArgs};
-
-    #[test]
-    fn test_log_args_dyn_compatible() {
-        handle_static_log_args((), 16);
-        handle_static_log_args(Arg(123), 17);
-        handle_static_log_args(Arg("foo"), 18);
-        handle_static_log_args((Arg(123), Arg("foo")), 19);
-    }
-
-    fn handle_static_log_args<'a, Args>(args: Args, steps: usize)
-    where
-        Args: LogArgs<'a>,
-    {
-        if let Some(steps) = steps.checked_sub(1) {
-            handle_dyn_log_args(TypeErasedArgs::new(Arc::new(args.into_sendable())), steps);
-        }
-    }
-
-    fn handle_dyn_log_args(args: TypeErasedArcLogArgs, steps: usize) {
-        if let Some(steps) = steps.checked_sub(1) {
-            handle_static_log_args(args, steps);
-        }
-    }
+    use crate::args::{TypeErasedArcContextArgs, TypeErasedArgs};
 
     #[test]
     fn test_context_args_dyn_compatible() {
@@ -348,7 +284,7 @@ mod tests {
             (),
             Arc::new(Arg(12345)),
         );
-        let args: TypeErasedArcLogArgs = TypeErasedArgs::new(Arc::new(args));
+        let args: TypeErasedArcContextArgs = TypeErasedArgs::new(Arc::new(args));
 
         assert_eq!(args.num_args(), 5);
 
@@ -456,32 +392,17 @@ mod tests {
         );
         let context_args: TypeErasedArcContextArgs = TypeErasedArgs::new(Arc::new(context_args));
 
-        let log_args = (
-            Arg(true),
-            ((Arg(123), (&&Arg('b'),)), Arg("abc"), ()),
-            (),
-            Arc::new(Arg(12345)),
-        );
-        let log_args: TypeErasedArcLogArgs = TypeErasedArgs::new(Arc::new(log_args));
-
         let fmt = DynMixedArgs::<dyn fmt::Debug>::nth_dyn(&context_args, 0).unwrap();
         assert_eq!(format!("{fmt:?}"), "true");
         let fmt = DynMixedArgs::<dyn fmt::Debug>::nth_dyn(&context_args, 1).unwrap();
         assert_eq!(format!("{fmt:?}"), "123");
 
-        let fmt = DynMixedArgs::<dyn fmt::Display>::nth_dyn(&log_args, 0).unwrap();
-        assert_eq!(format!("{fmt}"), "true");
-        let fmt = DynMixedArgs::<dyn fmt::Display>::nth_dyn(&log_args, 1).unwrap();
-        assert_eq!(format!("{fmt}"), "123");
-
         let mut debug = String::new();
         let mut display = String::new();
         for i in 0..5 {
             context_args.debug_fmt_nth(&mut debug, i).unwrap().unwrap();
-            log_args.display_fmt_nth(&mut display, i).unwrap().unwrap();
         }
         assert!(context_args.debug_fmt_nth(&mut debug, 5).is_none());
-        assert!(log_args.display_fmt_nth(&mut display, 5).is_none());
 
         assert_eq!(debug, "true123'b'\"abc\"(123, 234)");
         assert_eq!(display, "true123babc12345");
@@ -493,13 +414,8 @@ mod tests {
                 .dyn_debug_fmt_nth(&mut debug, i)
                 .unwrap()
                 .unwrap();
-            log_args
-                .dyn_display_fmt_nth(&mut display, i)
-                .unwrap()
-                .unwrap();
         }
         assert!(context_args.dyn_debug_fmt_nth(&mut debug, 5).is_none());
-        assert!(log_args.dyn_display_fmt_nth(&mut display, 5).is_none());
 
         assert_eq!(debug, "true123'b'\"abc\"(123, 234)");
         assert_eq!(display, "true123babc12345");
@@ -509,11 +425,9 @@ mod tests {
     fn test_type_erased_args_with_arg() {
         let args0 = ();
         let args0c = || -> TypeErasedArcContextArgs { TypeErasedArgs::new(Arc::new(args0)) };
-        let args0l = || -> TypeErasedArcLogArgs { TypeErasedArgs::new(Arc::new(args0)) };
 
         let args4 = (Arg(1), Arg(2), Arg(3), Arg(4));
         let args4c = || -> TypeErasedArcContextArgs { TypeErasedArgs::new(Arc::new(args4)) };
-        let args4l = || -> TypeErasedArcLogArgs { TypeErasedArgs::new(Arc::new(args4)) };
 
         let _unused: (TypeErasedArcContextArgs, Arg<i32>) = args0c().with_arg(123);
         let _unused: (TypeErasedArcContextArgs, Arg<i32>) = args4c().with_arg(123);
@@ -523,22 +437,5 @@ mod tests {
 
         let _unused: (TypeErasedArcContextArgs, Arg<i32>) = args0c().with_debuggable_arg(123);
         let _unused: (TypeErasedArcContextArgs, Arg<i32>) = args4c().with_debuggable_arg(123);
-
-        let _unused: (TypeErasedArcLogArgs, Arg<i32>) = args0l().with_displayable_arg(123);
-        let _unused: (TypeErasedArcLogArgs, Arg<i32>) = args4l().with_displayable_arg(123);
-    }
-
-    #[test]
-    fn test_type_erased_args_into_sendable() {
-        let args = (Arg(1), Arg(2), Arg(3), Arg(4));
-        let args = || -> TypeErasedArcLogArgs { TypeErasedArgs::new(Arc::new(args)) };
-        let _unused: TypeErasedArcLogArgs = args().into_sendable();
-        let _unused: TypeErasedArcLogArgs = args().temp_into_sendable();
-        #[cfg(not(miri))]
-        {
-            let args: &'static TypeErasedArcLogArgs = Box::leak(Box::new(args()));
-            let _unused = args.to_sendable();
-            let _unused = args.temp_to_sendable();
-        }
     }
 }
