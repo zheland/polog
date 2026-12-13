@@ -37,7 +37,7 @@ pub struct AcceptAll;
 
 impl BaseHandler for AcceptAll {
     #[inline]
-    fn generate_span_id(&self) -> SpanId {
+    fn span_id_generator(&self) -> SpanId {
         SPAN_ID_GENERATOR.generate()
     }
 
@@ -193,7 +193,7 @@ impl<Context> SharedHandler<Context> for AcceptAll where Context: ContextArgs {}
 
 impl BaseHandler for &AcceptAll {
     #[inline]
-    fn generate_span_id(&self) -> SpanId {
+    fn span_id_generator(&self) -> SpanId {
         SPAN_ID_GENERATOR.generate()
     }
 

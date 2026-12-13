@@ -1232,7 +1232,7 @@ where
     Context: ContextArgs,
 {
     #[inline]
-    fn generate_span_id(&self) -> SpanId {
+    fn span_id_generator(&self) -> SpanId {
         self.inner.span_id_generator.generate()
     }
 
@@ -1516,8 +1516,8 @@ where
     Context: ContextArgs,
 {
     #[inline]
-    fn generate_span_id(&self) -> SpanId {
-        OffloaderHandle::generate_span_id(&**self)
+    fn span_id_generator(&self) -> SpanId {
+        OffloaderHandle::span_id_generator(&**self)
     }
 
     #[inline]

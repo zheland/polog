@@ -51,7 +51,7 @@ fn test_either_low_level() {
     let logger2: Either<Tracker, Tracker> = Either::Right(tracker.clone());
 
     for (mut logger, context) in [(logger1, Either::Left(())), (logger2, Either::Right(()))] {
-        let span_id = logger.generate_span_id();
+        let span_id = logger.span_id_generator();
         assert_eq!(tracker.take_events(), ["generate_span_id"]);
 
         logger.log(TRACE_DESC, (), None, context);
@@ -115,7 +115,7 @@ fn test_either_low_level_noop_misused_context() {
     let logger2: Either<Tracker, Tracker> = Either::Right(tracker.clone());
 
     for (mut logger, context) in [(logger1, Either::Right(())), (logger2, Either::Left(()))] {
-        let span_id = logger.generate_span_id();
+        let span_id = logger.span_id_generator();
         assert_eq!(tracker.take_events(), ["generate_span_id"]);
 
         logger.log(TRACE_DESC, (), None, context);

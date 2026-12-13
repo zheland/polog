@@ -162,7 +162,7 @@ impl OffThreadLogger {
 
 impl polog::BaseHandler for OffThreadLogger {
     #[inline]
-    fn generate_span_id(&self) -> polog::SpanId {
+    fn span_id_generator(&self) -> polog::SpanId {
         self.1.generate()
     }
 

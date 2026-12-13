@@ -1,9 +1,7 @@
 use core::pin::Pin;
 use core::task::{Context, Poll};
 
-use crate::{
-    DeferredSpan, DetachedLogger, DynHandler, LogArgs, Logger, LoggerExt, OwningSpan, SharedHandler,
-};
+use crate::Logger;
 
 /// A future wrapper that emits per-poll lifecycle events for a
 /// [`SpanKind::Detached`] span.
@@ -33,14 +31,11 @@ use crate::{
 /// [`Handler::pending_poll_span`]: crate::DynHandler::pending_poll_span
 /// [`Handler::ready_poll_span`]: crate::DynHandler::ready_poll_span
 /// [`SpanKind::Nested`]: crate::SpanKind::Nested
-#[derive(Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
-pub struct PollInstrumented<F, H>
-where
-    H: DynHandler<()>,
-{
+#[derive(Debug)]
+pub struct PollInstrumented<F> {
     // Drop order matters: future must be dropped before span.
     future: F,
-    span: OwningSpan<H>,
+    logger: Logger,
 }
 
 /// Extension trait for wrapping a future factory with poll instrumentation.
@@ -85,15 +80,9 @@ pub trait PollInstrument: Sized {
     /// [`SpanId`]: crate::SpanId
     /// [`SpanKind::Detached`]: crate::SpanKind::Detached
     #[inline]
-    fn poll_instrument<'a, F, H, LazyArgs, Args>(
-        self,
-        span: DeferredSpan<H, LazyArgs>,
-    ) -> PollInstrumented<F, H>
+    fn poll_instrument<F>(self, span: Logger) -> PollInstrumented<F>
     where
-        Self: FnOnce(DetachedLogger<H>) -> F,
-        H: SharedHandler<()>,
-        LazyArgs: FnOnce() -> Args,
-        Args: LogArgs<'a>,
+        Self: FnOnce(Logger) -> F,
     {
         PollInstrumented::new(span, self)
     }
@@ -101,10 +90,7 @@ pub trait PollInstrument: Sized {
 
 impl<F> PollInstrument for F where F: Sized {}
 
-impl<F, H> PollInstrumented<F, H>
-where
-    H: SharedHandler<()>,
-{
+impl<F> PollInstrumented<F> {
     /// Creates a poll-instrumented future from a deferred span and a future
     /// factory.
     ///
@@ -132,14 +118,10 @@ where
     /// [`Handler::try_enable`]: crate::Handler::try_enable
     /// [`Handler::enter_span`]: crate::Handler::enter_span
     #[inline]
-    pub fn new<'a, LazyArgs, Args, Func>(span: DeferredSpan<H, LazyArgs>, future_func: Func) -> Self
+    pub fn new<Func>(logger: Logger, future_func: Func) -> Self
     where
-        LazyArgs: FnOnce() -> Args,
-        Args: LogArgs<'a>,
-        Func: FnOnce(DetachedLogger<H>) -> F,
+        Func: FnOnce(Logger) -> F,
     {
-        let span = span.enter();
-
         // `PollInstrumented` owns an `OwningSpan<H>` whose `Drop` emits
         // `exit_span(SpanKind::Detached, ...)`.
         // `PollInstrumented` itself has no `Drop`.
@@ -154,16 +136,14 @@ where
         // `SpanId`, so any events or child spans created inside the future
         // are correctly attributed to the poll span.
 
-        let detached = span.detach();
-        let future = future_func(detached);
-        Self { future, span }
+        let future = future_func(logger.transparent_span());
+        Self { future, logger }
     }
 }
 
-impl<F, H> Future for PollInstrumented<F, H>
+impl<F> Future for PollInstrumented<F>
 where
     F: Future,
-    H: SharedHandler<()>,
 {
     type Output = F::Output;
 
@@ -172,13 +152,12 @@ where
         // SAFETY: The data of the `&mut Self` never moved out.
         let this = unsafe { self.get_unchecked_mut() };
 
-        let descriptor = this.span.descriptor();
-        let span_id = this.span.id();
-        if let Some(descriptor) = descriptor
-            && let Some(span_id) = span_id
+        #[cfg(feature = "alloc")]
+        if let Some(descriptor) = this.logger.span_descriptor()
+            && let Some(span_id) = this.logger.span_id()
         {
-            this.span
-                .handler_mut()
+            this.logger
+                .handler()
                 .enter_poll_span(descriptor, span_id, ());
         }
 
@@ -186,10 +165,11 @@ where
         let future = unsafe { Pin::new_unchecked(&mut this.future) };
         let result = future.poll(cx);
 
-        if let Some(descriptor) = descriptor
-            && let Some(span_id) = span_id
+        #[cfg(feature = "alloc")]
+        if let Some(descriptor) = this.logger.span_descriptor()
+            && let Some(span_id) = this.logger.span_id()
         {
-            let handler = this.span.handler_mut();
+            let handler = this.logger.handler();
             match &result {
                 Poll::Pending => handler.pending_poll_span(descriptor, span_id, ()),
                 Poll::Ready(_) => handler.ready_poll_span(descriptor, span_id, ()),

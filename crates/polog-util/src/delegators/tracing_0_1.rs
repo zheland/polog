@@ -218,7 +218,7 @@ impl ViaTracing {
 
 impl BaseHandler for ViaTracing {
     #[inline]
-    fn generate_span_id(&self) -> SpanId {
+    fn span_id_generator(&self) -> SpanId {
         SPAN_ID_GENERATOR.generate()
     }
 

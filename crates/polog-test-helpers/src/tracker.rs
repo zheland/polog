@@ -56,7 +56,7 @@ impl Tracker {
 
 impl BaseHandler for Tracker {
     #[inline]
-    fn generate_span_id(&self) -> SpanId {
+    fn span_id_generator(&self) -> SpanId {
         let mut this = self.0.lock().unwrap();
         this.events.push("generate_span_id");
         this.span_id_generator.generate()

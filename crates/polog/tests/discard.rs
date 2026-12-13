@@ -14,8 +14,8 @@ fn test_discard() {
     check_handler::check_basic_shared_handler_fns(&mut Discard);
 
     let mut handler = Discard;
-    let span_id1 = handler.generate_span_id();
-    let span_id2 = handler.generate_span_id();
+    let span_id1 = handler.span_id_generator();
+    let span_id2 = handler.span_id_generator();
     assert_ne!(span_id1, span_id2);
 
     handler.enter_poll_span(INFO_DESC, span_id1, ());

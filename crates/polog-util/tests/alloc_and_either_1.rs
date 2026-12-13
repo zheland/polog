@@ -25,8 +25,8 @@ fn test_external_handler_either() {
     };
 
     let tracker = Tracker::default();
-    let span_id1 = tracker.generate_span_id();
-    let span_id2 = tracker.generate_span_id();
+    let span_id1 = tracker.span_id_generator();
+    let span_id2 = tracker.span_id_generator();
     assert_eq!(tracker.take_events(), &["generate_span_id"; 2]);
 
     let mut tr1 = Either::Left(tracker.clone());

@@ -121,8 +121,8 @@ where
     H: BaseHandler,
 {
     #[inline]
-    fn generate_span_id(&self) -> SpanId {
-        H::generate_span_id(&self.handler)
+    fn span_id_generator(&self) -> SpanId {
+        H::span_id_generator(&self.handler)
     }
 
     #[inline]
@@ -561,7 +561,7 @@ mod tests {
 
         let tracker = Tracker::default();
         let mut logger = Filter::new(tracker.clone(), Always);
-        let span_id = logger.generate_span_id();
+        let span_id = logger.span_id_generator();
         assert_eq!(tracker.take_events(), ["generate_span_id"]);
 
         logger.log(TRACE_DESC, (), None, ());

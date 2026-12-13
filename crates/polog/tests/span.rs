@@ -12,7 +12,7 @@ fn test_borrowing_span() {
     const DESC: &Descriptor = log_descriptor_ref!(Level::Info, "Message");
 
     let mut logger = Tracker::default();
-    let span_id = logger.generate_span_id();
+    let span_id = logger.span_id_generator();
     assert_eq!(logger.take_events(), ["generate_span_id"]);
 
     let span = BorrowingSpan::new(&mut logger, Some(DESC), Some(span_id), SpanKind::Nested);
@@ -65,7 +65,7 @@ fn test_owning_span() {
     const DESC: &Descriptor = log_descriptor_ref!(Level::Info, "Message");
 
     let mut logger = Tracker::default();
-    let span_id = logger.generate_span_id();
+    let span_id = logger.span_id_generator();
     assert_eq!(logger.take_events(), ["generate_span_id"]);
 
     let span = OwningSpan::new(logger.clone(), Some(DESC), Some(span_id));
@@ -134,7 +134,7 @@ fn test_deferred_span() {
     const DESC: &Descriptor = log_descriptor_ref!(Level::Info, "Message");
 
     let mut logger = Tracker::default();
-    let span_id = logger.generate_span_id();
+    let span_id = logger.span_id_generator();
     assert_eq!(logger.take_events(), ["generate_span_id"]);
 
     let span = DeferredSpan::new(logger.clone(), DESC, || (), Some(span_id));
@@ -174,7 +174,7 @@ fn test_deferred_span() {
 #[test]
 fn test_detached_logger() {
     let logger = Tracker::default();
-    let span_id = logger.generate_span_id();
+    let span_id = logger.span_id_generator();
     assert_eq!(logger.take_events(), ["generate_span_id"]);
 
     let mut span = DetachedLogger::new(logger.clone(), Some(span_id));

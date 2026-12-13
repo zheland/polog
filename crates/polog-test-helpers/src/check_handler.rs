@@ -1,6 +1,5 @@
 use polog::{
-    Arg, BorrowingHandler, Descriptor, Handler, Handler, Level, SharedHandler, SpanKind,
-    log_descriptor_ref,
+    Arg, BorrowingHandler, Descriptor, Handler, Level, SharedHandler, SpanKind, log_descriptor_ref,
 };
 
 #[inline]
@@ -10,8 +9,8 @@ where
 {
     const PANIC_DESC: &Descriptor = log_descriptor_ref!(Level::Fatal, "Message");
 
-    let span_id1 = handler.generate_span_id();
-    let span_id2 = handler.generate_span_id();
+    let span_id1 = handler.span_id_generator();
+    let span_id2 = handler.span_id_generator();
     assert_ne!(span_id1, span_id2);
 
     handler.flush_blocking();
@@ -33,8 +32,8 @@ where
         Level::Info, "Message", keys: &["foo", "bar"]
     );
 
-    let span_id1 = handler.generate_span_id();
-    let span_id2 = handler.generate_span_id();
+    let span_id1 = handler.span_id_generator();
+    let span_id2 = handler.span_id_generator();
     assert_ne!(span_id1, span_id2);
 
     if let Some(context) = handler

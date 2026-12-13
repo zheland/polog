@@ -61,7 +61,7 @@
 /// # Argument evaluation
 ///
 /// The argument list is constructed only when
-/// [`LoggerExt::try_enable`] returns `Some` for this event.
+/// [`Logger::is_enabled`] returns `true` for this event.
 /// Disabled events therefore do not evaluate their argument expressions and do
 /// not pay for building the argument tuple.
 /// This means the macro itself is the enablement guard: there is no separate
@@ -166,7 +166,7 @@
 /// [`TemporaryIntoSendable`]: crate::TemporaryIntoSendable
 /// [`Level`]: crate::Level
 /// [`Logger`]: crate::Logger
-/// [`LoggerExt::try_enable`]: crate::LoggerExt::try_enable
+/// [`Logger::is_enabled`]: crate::Logger::is_enabled
 /// [`AlreadySendable`]: crate::AlreadySendable
 /// [`Temporary`]: crate::Temporary
 /// [`Cloneable`]: crate::Cloneable
@@ -185,15 +185,17 @@ macro_rules! log {
             $crate::log_descriptor_ref!( $($($args)*)? );
         let logger = &mut *$logger;
         #[allow(clippy::allow_attributes, unreachable_code, reason = "macro-generated")]
-        if let Some(context) = $crate::LoggerExt::try_enable(logger, descriptor) {
-            $crate::LoggerExt::log(
+        if $crate::Logger::is_enabled(logger, descriptor) {
+            let mut args = $crate::ArgsSlot(Some(
+                $crate::locate_and_parse_values!( $($($args)*)? )
+            ));
+            $crate::Logger::log(
                 logger,
                 descriptor,
-                $crate::locate_and_parse_values!( $($($args)*)? ),
-                context,
+                &mut args,
             );
         }
-        $crate::LoggerExt::panic_if_critical(logger, descriptor);
+        $crate::Logger::panic_if_critical(logger, descriptor);
     }};
 }
 
@@ -209,14 +211,16 @@ macro_rules! __log_fatal_impl {
         const { assert!(DESCRIPTOR.level.into_u8() == $crate::Level::Fatal.into_u8()) };
         let logger = &mut *$logger;
         #[allow(clippy::allow_attributes, unreachable_code, reason = "macro-generated")]
-        if let Some(context) = $crate::LoggerExt::try_enable(logger, DESCRIPTOR) {
-            $crate::LoggerExt::log(
+        if $crate::Logger::is_enabled(logger, DESCRIPTOR) {
+            let mut args = $crate::ArgsSlot(Some(
+                $crate::locate_and_parse_values!( $($($args)*)? )
+            ));
+            $crate::Logger::log(
                 logger,
-                DESCRIPTOR,
-                $crate::locate_and_parse_values!( $($($args)*)? ),
-                context,
+                descriptor,
+                &mut args,
             );
         }
-        $crate::LoggerExt::flush_and_panic(logger, DESCRIPTOR);
+        $crate::Logger::flush_and_panic(logger, DESCRIPTOR);
     }};
 }

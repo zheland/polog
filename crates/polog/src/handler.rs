@@ -55,13 +55,6 @@ impl<T> ContextArgs for T where
 /// All methods are monomorphised over the argument types, enabling the compiler
 /// to inline and optimize the entire call chain.
 pub trait BaseHandler: 'static + Send + Sync {
-    /// Generates a [`SpanId`].
-    ///
-    /// Implementations should not reuse an ID for this handler until its span
-    /// ID counter wraps.
-    /// After wrap-around, previously issued IDs may be reused.
-    fn generate_span_id(&self) -> SpanId;
-
     /// Flushes any buffered records.
     ///
     /// The method may block and is intended for explicit, synchronous flushing.
@@ -321,11 +314,6 @@ macro_rules! propagate_base_handler_impl {
             $($bounds)*
         {
             #[inline]
-            fn generate_span_id(&$self) -> SpanId {
-                <$via as BaseHandler>::generate_span_id(&$expr)
-            }
-
-            #[inline]
             fn flush_blocking(&$self) {
                 <$via as BaseHandler>::flush_blocking(&$expr);
             }
@@ -541,7 +529,7 @@ mod tests {
 
     #[test]
     fn test_handler_by_ref() {
-        let mut logger = Discard;
+        let mut logger = Logger::new(Discard);
         log!(&mut logger, Level::Info, "Message");
         let mut span = span!(&mut logger, SpanLevel::Info, "Message");
         log!(&mut span, Level::Info, "Message");
@@ -556,16 +544,16 @@ mod tests {
 
         const DESC: &Descriptor = log_descriptor_ref!(Level::Info, "Descriptor");
 
-        let logger = Discard;
+        let logger = Logger::new(Discard);
         log!(&mut Box::new(logger), Level::Info, "Message");
         log!(&mut Arc::new(logger), Level::Info, "Message");
 
-        let mut logger = Box::new(Discard);
+        let mut logger = Logger::new(Box::new(Discard));
         let mut span = span!(&mut logger, SpanLevel::Info, "Message");
         log!(&mut span, Level::Info, "Message");
         drop(span);
 
-        let mut logger = Arc::new(Discard);
+        let mut logger = Logger::new(Arc::new(Discard));
         let mut span = span!(&mut logger, SpanLevel::Info, "Message");
         log!(&mut span, Level::Info, "Message");
         drop(span);
@@ -581,8 +569,8 @@ mod tests {
             BaseHandler::should_panic_on_bug(&logger, DESC, None),
             cfg!(debug_assertions)
         );
-        let span_id1 = BaseHandler::generate_span_id(&logger);
-        let span_id2 = BaseHandler::generate_span_id(&logger);
+        let span_id1 = BaseHandler::span_id_generator(&logger);
+        let span_id2 = BaseHandler::span_id_generator(&logger);
         assert_ne!(span_id1, span_id2);
 
         assert_eq!(Handler::is_enabled(&logger, DESC, &()), false);

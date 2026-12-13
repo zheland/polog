@@ -59,7 +59,7 @@ impl Default for SameThreadLogger {
 
 impl polog::BaseHandler for SameThreadLogger {
     #[inline]
-    fn generate_span_id(&self) -> polog::SpanId {
+    fn span_id_generator(&self) -> polog::SpanId {
         self.1.generate()
     }
 

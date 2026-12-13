@@ -1,9 +1,4 @@
-use crate::{
-    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DynHandler, DynLogArgs, Handler,
-    LogArgs, SharedHandler, SpanId, SpanIdGenerator, SpanKind, StaticLogArgs,
-};
-
-static SPAN_ID_GENERATOR: SpanIdGenerator = SpanIdGenerator::new();
+use crate::{BaseHandler, ContextArgs, Descriptor, DynLogArgs, Handler, SpanId};
 
 /// A no-op [`Handler`] that discards every event and span.
 ///
@@ -23,18 +18,13 @@ pub struct Discard;
 
 impl BaseHandler for Discard {
     #[inline]
-    fn generate_span_id(&self) -> SpanId {
-        SPAN_ID_GENERATOR.generate()
-    }
+    fn flush_blocking(&self) {}
 
     #[inline]
-    fn flush_blocking(&mut self) {}
-
-    #[inline]
-    fn flush_on_panic(&mut self) {}
+    fn flush_on_panic(&self) {}
 }
 
-impl<Context> DynHandler<Context> for Discard
+impl<Context> Handler<Context> for Discard
 where
     Context: ContextArgs,
 {
@@ -44,8 +34,8 @@ where
     }
 
     #[inline]
-    fn log_dyn(
-        &mut self,
+    fn log(
+        &self,
         _descriptor: &'static Descriptor,
         _args: &mut (dyn '_ + DynLogArgs<'_>),
         _span_id: Option<SpanId>,
@@ -54,30 +44,22 @@ where
     }
 
     #[inline]
-    fn enter_span_dyn(
-        &mut self,
+    fn enter_span(
+        &self,
         _descriptor: &'static Descriptor,
         _args: &mut (dyn '_ + DynLogArgs<'_>),
         _parent_span_id: Option<SpanId>,
         _span_id: SpanId,
-        _span_kind: SpanKind,
         _context: Context,
     ) {
     }
 
     #[inline]
-    fn exit_span(
-        &mut self,
-        _descriptor: &'static Descriptor,
-        _span_id: SpanId,
-        _span_kind: SpanKind,
-        _context: Context,
-    ) {
-    }
+    fn exit_span(&self, _descriptor: &'static Descriptor, _span_id: SpanId, _context: Context) {}
 
     #[inline]
     fn enter_poll_span(
-        &mut self,
+        &self,
         _descriptor: &'static Descriptor,
         _span_id: SpanId,
         _context: Context,
@@ -86,7 +68,7 @@ where
 
     #[inline]
     fn pending_poll_span(
-        &mut self,
+        &self,
         _descriptor: &'static Descriptor,
         _span_id: SpanId,
         _context: Context,
@@ -95,117 +77,10 @@ where
 
     #[inline]
     fn ready_poll_span(
-        &mut self,
+        &self,
         _descriptor: &'static Descriptor,
         _span_id: SpanId,
         _context: Context,
     ) {
     }
 }
-
-impl<Context> Handler<Context> for Discard
-where
-    Context: ContextArgs,
-{
-    type EnrichedContext = !;
-
-    #[inline]
-    fn try_enable(
-        &self,
-        _descriptor: &'static Descriptor,
-        _context: Context,
-    ) -> Option<Self::EnrichedContext> {
-        None
-    }
-
-    #[inline]
-    fn log<'a, Args>(
-        &mut self,
-        _descriptor: &'static Descriptor,
-        _args: Args,
-        _span_id: Option<SpanId>,
-        context: Self::EnrichedContext,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        match context {}
-    }
-
-    #[inline]
-    fn enter_span<'a, Args>(
-        &mut self,
-        _descriptor: &'static Descriptor,
-        _args: Args,
-        _parent_span_id: Option<SpanId>,
-        _span_id: SpanId,
-        _span_kind: SpanKind,
-        context: Self::EnrichedContext,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        match context {}
-    }
-
-    #[inline]
-    fn log_static<Args>(
-        &mut self,
-        _descriptor: &'static Descriptor,
-        _args: Args,
-        _span_id: Option<SpanId>,
-        context: Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        match context {}
-    }
-
-    #[inline]
-    fn enter_span_static<Args>(
-        &mut self,
-        _descriptor: &'static Descriptor,
-        _args: Args,
-        _parent_span_id: Option<SpanId>,
-        _span_id: SpanId,
-        _span_kind: SpanKind,
-        context: Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        match context {}
-    }
-}
-
-impl<Context> BorrowingHandler<Context> for Discard
-where
-    Context: ContextArgs,
-{
-    #[inline]
-    fn log_borrowed<Args>(
-        &mut self,
-        _descriptor: &'static Descriptor,
-        _args: &Args,
-        _span_id: Option<SpanId>,
-        context: &Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        match *context {}
-    }
-
-    #[inline]
-    fn enter_span_borrowed<Args>(
-        &mut self,
-        _descriptor: &'static Descriptor,
-        _args: &Args,
-        _parent_span_id: Option<SpanId>,
-        __span_id: SpanId,
-        _span_kind: SpanKind,
-        context: &Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        match *context {}
-    }
-}
-
-impl<Context> SharedHandler<Context> for Discard where Context: ContextArgs {}

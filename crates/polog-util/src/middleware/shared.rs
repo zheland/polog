@@ -2,8 +2,8 @@ use alloc::sync::Arc;
 
 use parking_lot::Mutex;
 use polog::{
-    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, Handler, Handler, LevelFilter,
-    LogArgs, SharedHandler, SpanId, SpanKind, StaticLogArgs,
+    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, Handler, LevelFilter, LogArgs,
+    SharedHandler, SpanId, SpanKind, StaticLogArgs,
 };
 
 use crate::{BaseExternalHandler, ExternalArgs, ExternalDescriptor, ExternalHandler};
@@ -82,8 +82,8 @@ where
     H: BaseHandler,
 {
     #[inline]
-    fn generate_span_id(&self) -> SpanId {
-        H::generate_span_id(&*self.0.lock())
+    fn span_id_generator(&self) -> SpanId {
+        H::span_id_generator(&*self.0.lock())
     }
 
     #[inline]
@@ -438,8 +438,8 @@ where
 #[cfg(test)]
 mod tests {
     use polog::{
-        BaseHandler, BorrowingHandler, Descriptor, Handler, Handler, Level, LevelFilter,
-        SpanKind, log_descriptor_ref,
+        BaseHandler, BorrowingHandler, Descriptor, Handler, Level, LevelFilter, SpanKind,
+        log_descriptor_ref,
     };
     use polog_test_helpers::panic::catch_unwind_on_thread;
     use polog_test_helpers::tracker::Tracker;
@@ -488,7 +488,7 @@ mod tests {
         let tracker = Tracker::default();
         let mut logger = Shared::new(Filter::new(tracker.clone(), MaxLevel(LevelFilter::Debug)));
 
-        let span_id = logger.generate_span_id();
+        let span_id = logger.span_id_generator();
         assert_eq!(tracker.take_events(), ["generate_span_id"]);
 
         logger.log(INFO_DESC, (), None, ());

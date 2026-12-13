@@ -482,7 +482,7 @@ where
     F: Formatter,
 {
     #[inline]
-    fn generate_span_id(&self) -> SpanId {
+    fn span_id_generator(&self) -> SpanId {
         self.span_id_generator.generate()
     }
 

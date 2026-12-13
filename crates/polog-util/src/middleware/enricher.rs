@@ -1,8 +1,8 @@
 use core::fmt::Debug;
 
 use polog::{
-    BaseHandler, ContextArgs, Descriptor, Handler, Handler, LevelFilter, LogArgs, SharedHandler,
-    SpanId, SpanKind, StaticLogArgs,
+    BaseHandler, ContextArgs, Descriptor, Handler, LevelFilter, LogArgs, SharedHandler, SpanId,
+    SpanKind, StaticLogArgs,
 };
 
 use crate::{BaseExternalHandler, ExternalArgs, ExternalDescriptor, ExternalHandler};
@@ -119,8 +119,8 @@ where
     H: BaseHandler,
 {
     #[inline]
-    fn generate_span_id(&self) -> SpanId {
-        H::generate_span_id(&self.handler)
+    fn span_id_generator(&self) -> SpanId {
+        H::span_id_generator(&self.handler)
     }
 
     #[inline]
@@ -682,7 +682,7 @@ mod tests {
         use alloc::sync::Arc;
         use core::sync::atomic::{self, AtomicUsize};
 
-        use polog::{Handler, Handler, SpanKind};
+        use polog::{Handler, SpanKind};
 
         const TRACE_DESC: &Descriptor = log_descriptor_ref!(Level::Trace, "Message");
 
@@ -693,7 +693,7 @@ mod tests {
         let mut logger = Enricher::new(tracker.clone(), move || {
             counter.fetch_add(1, atomic::Ordering::Relaxed)
         });
-        let span_id = logger.generate_span_id();
+        let span_id = logger.span_id_generator();
         assert_eq!(tracker.take_events(), ["generate_span_id"]);
 
         let context = logger.try_enable(TRACE_DESC, ()).unwrap();

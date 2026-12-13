@@ -81,9 +81,9 @@ where
     L: BaseHandler + ExternalHandler<Context>,
     Context: Clone + ContextArgs,
 {
-    let span_id1 = logger.generate_span_id();
-    let span_id2 = logger.generate_span_id();
-    let span_id3 = logger.generate_span_id();
+    let span_id1 = logger.span_id_generator();
+    let span_id2 = logger.span_id_generator();
+    let span_id3 = logger.span_id_generator();
 
     assert!(logger.is_enabled_external(&SIMPLE_DESCRIPTOR));
 

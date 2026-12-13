@@ -1,8 +1,8 @@
 use core::array;
 
 use polog::{
-    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, Handler, Handler, LevelFilter,
-    LogArgs, SharedHandler, SpanId, SpanKind, StaticLogArgs,
+    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, Handler, LevelFilter, LogArgs,
+    SharedHandler, SpanId, SpanKind, StaticLogArgs,
 };
 
 use crate::{BaseExternalHandler, ExternalArgs, ExternalDescriptor, ExternalHandler};
@@ -95,8 +95,8 @@ where
     T1: BaseHandler,
 {
     #[inline]
-    fn generate_span_id(&self) -> SpanId {
-        <T1>::generate_span_id(&self.handlers.0)
+    fn span_id_generator(&self) -> SpanId {
+        <T1>::span_id_generator(&self.handlers.0)
     }
 
     #[inline]
@@ -1996,8 +1996,8 @@ impl_variadics! {
 #[cfg(test)]
 mod tests {
     use polog::{
-        BaseHandler, BorrowingHandler, Descriptor, Discard, Handler, Handler, Level,
-        LevelFilter, PollInstrument, SpanKind, log_descriptor_ref,
+        BaseHandler, BorrowingHandler, Descriptor, Discard, Handler, Level, LevelFilter,
+        PollInstrument, SpanKind, log_descriptor_ref,
     };
     use polog_test_helpers::accept_all::AcceptAll;
     use polog_test_helpers::panic::catch_unwind_on_thread;
@@ -2464,7 +2464,7 @@ mod tests {
 
         let mut logger = BorrowingFanout1::new((filtered(tracker1.clone(), LevelFilter::Info),));
 
-        let span_id = logger.generate_span_id();
+        let span_id = logger.span_id_generator();
         assert_eq!(tracker1.take_events(), ["generate_span_id"]);
 
         // Pass disabled enriched context.
@@ -2559,7 +2559,7 @@ mod tests {
             filtered(tracker4.clone(), LevelFilter::Info),
         ));
 
-        let span_id = logger.generate_span_id();
+        let span_id = logger.span_id_generator();
         assert_eq!(tracker1.take_events(), ["generate_span_id"]);
 
         // Pass disabled enriched context.
