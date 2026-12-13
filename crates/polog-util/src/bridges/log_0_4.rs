@@ -78,7 +78,7 @@ impl<H> LogBridge<H> {
 
 impl<H> log_0_4::Log for LogBridge<H>
 where
-    H: Handler<()> + ExternalHandler<()>,
+    H: Send + Sync + Handler<()> + ExternalHandler<()>,
 {
     // See <https://docs.rs/log/latest/log/trait.Log.html#tymethod.log>
     //

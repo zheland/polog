@@ -613,7 +613,7 @@ pub use args::*;
 pub use external::*;
 pub use middleware::*;
 /// A re-export of `parking_lot::RwLock`.
-#[cfg(any(feature = "shared", feature = "shared-filter"))]
+#[cfg(feature = "shared-filter")]
 pub use parking_lot::{Mutex, RwLock};
 
 #[cfg(all(test, not(doc)))]

@@ -165,12 +165,12 @@ where
     L: log::Log,
 {
     #[inline]
-    fn flush_blocking(&mut self) {
+    fn flush_blocking(&self) {
         self.handler.flush();
     }
 
     #[inline]
-    fn flush_on_panic(&mut self) {
+    fn flush_on_panic(&self) {
         self.handler.flush();
     }
 }
@@ -180,10 +180,12 @@ where
     L: log::Log,
     Context: ContextArgs,
 {
+    #[inline]
     fn is_enabled(&self, descriptor: &'static Descriptor, context: &Context) -> bool {
         is_enabled(&self.handler, descriptor)
     }
 
+    #[inline]
     fn log(
         &self,
         descriptor: &'static Descriptor,
@@ -191,9 +193,10 @@ where
         span_id: Option<SpanId>,
         context: Context,
     ) {
-        log(&self.handler, descriptor, &args);
+        log(&self.handler, descriptor, args);
     }
 
+    #[inline]
     fn enter_span(
         &self,
         descriptor: &'static Descriptor,
@@ -206,17 +209,16 @@ where
             // `log` has no span lifecycle.
             // Log the span entry as a regular record so the span's message and
             // args are at least visible.
-            log(&self.handler, descriptor, &args);
+            log(&self.handler, descriptor, args);
         }
     }
 
     #[inline]
-    fn exit_span(&mut self, _descriptor: &'static Descriptor, _span_id: SpanId, _context: Context) {
-    }
+    fn exit_span(&self, _descriptor: &'static Descriptor, _span_id: SpanId, _context: Context) {}
 
     #[inline]
     fn enter_poll_span(
-        &mut self,
+        &self,
         _descriptor: &'static Descriptor,
         _span_id: SpanId,
         _context: Context,
@@ -225,7 +227,7 @@ where
 
     #[inline]
     fn pending_poll_span(
-        &mut self,
+        &self,
         _descriptor: &'static Descriptor,
         _span_id: SpanId,
         _context: Context,
@@ -234,7 +236,7 @@ where
 
     #[inline]
     fn ready_poll_span(
-        &mut self,
+        &self,
         _descriptor: &'static Descriptor,
         _span_id: SpanId,
         _context: Context,
@@ -268,7 +270,7 @@ where
 {
     #[inline]
     fn log_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         _span_id: Option<SpanId>,
@@ -282,7 +284,7 @@ where
 
     #[inline]
     fn new_span_external<Desc, Args>(
-        &mut self,
+        &self,
         _descriptor: &Desc,
         _args: &Args,
         _parent_span_id: Option<SpanId>,
@@ -296,7 +298,7 @@ where
 
     #[inline]
     fn enter_span_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         _parent_span_id: Option<SpanId>,
@@ -315,14 +317,14 @@ where
     }
 
     #[inline]
-    fn exit_span_external<Desc>(&mut self, _descriptor: &Desc, _span_id: SpanId, _context: Context)
+    fn exit_span_external<Desc>(&self, _descriptor: &Desc, _span_id: SpanId, _context: Context)
     where
         Desc: ExternalDescriptor,
     {
     }
 
     #[inline]
-    fn close_span_external<Desc>(&mut self, _descriptor: &Desc, _span_id: SpanId, _context: Context)
+    fn close_span_external<Desc>(&self, _descriptor: &Desc, _span_id: SpanId, _context: Context)
     where
         Desc: ExternalDescriptor,
     {
@@ -330,7 +332,7 @@ where
 
     #[inline]
     fn record_span_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         _span_id: SpanId,
@@ -349,7 +351,7 @@ where
 
     #[inline]
     fn link_span_external<Desc>(
-        &mut self,
+        &self,
         _descriptor: &Desc,
         _span_id: SpanId,
         _follows_from_span_id: SpanId,
@@ -380,7 +382,7 @@ where
 }
 
 #[inline]
-fn log<'a, L>(log: &L, descriptor: &'static Descriptor, args: &mut (dyn '_ + polog::DynLogArgs<'_>))
+fn log<L>(log: &L, descriptor: &'static Descriptor, args: &mut (dyn '_ + polog::DynLogArgs<'_>))
 where
     L: log::Log,
 {
@@ -732,16 +734,15 @@ mod tests {
         log_0_4::set_max_level(log_0_4::LevelFilter::Trace);
 
         test_log_basic(&tracker);
-        test_log_static(&tracker);
-        test_log_borrowed(&tracker);
+        test_log_fanout(&tracker);
         test_log_async(&tracker).await;
     }
 
     fn test_log_basic(tracker: &Tracker) {
-        let mut logger = ViaLog {
+        let mut logger = Logger::new(ViaLog {
             handler: log_0_4::logger(),
             flags: ViaLogFlags::all(),
-        };
+        });
 
         // Test: `Handler::log`.
         polog::info!(&mut logger, "Message");
@@ -794,10 +795,10 @@ mod tests {
     }
 
     #[cfg(feature = "fanout")]
-    fn test_log_static(tracker: &Tracker) {
+    fn test_log_fanout(tracker: &Tracker) {
         use crate::Fanout2;
 
-        let mut logger = Fanout2::new((
+        let mut logger = Logger::new(Fanout2::new((
             ViaLog {
                 handler: log_0_4::logger(),
                 flags: ViaLogFlags::all(),
@@ -806,7 +807,7 @@ mod tests {
                 handler: log_0_4::logger(),
                 flags: ViaLogFlags::all(),
             },
-        ));
+        )));
 
         // Test: `Handler::log_static`.
         polog::info!(&mut logger, "Message");
@@ -839,62 +840,14 @@ mod tests {
     }
 
     #[cfg(not(feature = "fanout"))]
-    fn test_log_static(_tracker: &Tracker) {}
-
-    #[cfg(feature = "fanout")]
-    fn test_log_borrowed(tracker: &Tracker) {
-        use crate::BorrowingFanout2;
-
-        let mut logger = BorrowingFanout2::new((
-            ViaLog {
-                handler: log_0_4::logger(),
-                flags: ViaLogFlags::all(),
-            },
-            ViaLog {
-                handler: log_0_4::logger(),
-                flags: ViaLogFlags::all(),
-            },
-        ));
-
-        // Test: `Handler::log_borrowed`.
-        polog::info!(&mut logger, "Message");
-        assert_eq!(
-            tracker.take_events(),
-            [
-                Event::Enabled,
-                Event::Enabled,
-                Event::Log("Message".to_owned(), vec![]),
-                Event::Log("Message".to_owned(), vec![]),
-            ]
-        );
-
-        // Test: `BaseHandler::generate_span_id` and
-        // `Handler::enter_span_borrowed`.
-        let span = polog::info_span!(&mut logger, "Span");
-        assert_eq!(
-            tracker.take_events(),
-            [
-                Event::Enabled,
-                Event::Enabled,
-                Event::Log("Span".to_owned(), vec![]),
-                Event::Log("Span".to_owned(), vec![]),
-            ]
-        );
-
-        // Test: `DynHandler::exit_span`.
-        drop(span);
-        assert_eq!(tracker.take_events(), []);
-    }
-
-    #[cfg(not(feature = "fanout"))]
-    fn test_log_borrowed(_tracker: &Tracker) {}
+    fn test_log_fanout(_tracker: &Tracker) {}
 
     #[expect(clippy::unwrap_used, reason = "okay in tests")]
     async fn test_log_async(tracker: &Tracker) {
-        let mut logger = ViaLog {
+        let mut logger = Logger::new(ViaLog {
             handler: log_0_4::logger(),
             flags: ViaLogFlags::all(),
-        };
+        });
 
         let deferred = polog::info_span!(&mut logger, "Polled");
         let task = tokio::task::spawn(example_async_fn.poll_instrument(deferred));

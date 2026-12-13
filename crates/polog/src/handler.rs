@@ -1,8 +1,8 @@
 use core::fmt;
 
 use crate::{
-    DebuggableMixedArgsBuilder, Descriptor, DynDisplayableMixedArgs, DynIntoSendableDisplayable,
-    SpanId, default_log_related_panic,
+    DebuggableMixedArgsBuilder, Descriptor, DynDisplayableMixedArgs, SpanId, TakeSendable,
+    default_log_related_panic,
 };
 
 /// A heterogeneous tuple of log and span arguments that supports inspecting,
@@ -20,12 +20,9 @@ use crate::{
 ///
 /// [`Arg<T>`]: crate::Arg
 /// [`DynMixedArgs::nth_dyn`]: crate::DynMixedArgs::nth_dyn
-pub trait DynLogArgs<'a>:
-    'a + DynDisplayableMixedArgs<'a> + DynIntoSendableDisplayable<'a>
-{
-}
+pub trait DynLogArgs<'a>: 'a + DynDisplayableMixedArgs<'a> + TakeSendable<'a> {}
 impl<'a, T> DynLogArgs<'a> for T where
-    T: 'a + ?Sized + DynDisplayableMixedArgs<'a> + DynIntoSendableDisplayable<'a>
+    T: 'a + ?Sized + DynDisplayableMixedArgs<'a> + TakeSendable<'a>
 {
 }
 
@@ -54,7 +51,7 @@ impl<T> ContextArgs for T where
 ///
 /// All methods are monomorphised over the argument types, enabling the compiler
 /// to inline and optimize the entire call chain.
-pub trait BaseHandler: 'static + Send + Sync {
+pub trait BaseHandler {
     /// Flushes any buffered records.
     ///
     /// The method may block and is intended for explicit, synchronous flushing.

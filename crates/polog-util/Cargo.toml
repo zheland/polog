@@ -30,7 +30,6 @@ std = [ "alloc", "polog/std" ]
 fanout = [ "alloc", "dep:dashmap" ]
 offloader = [ "std", "dep:crossbeam-channel", "dep:oneshot" ]
 offloader-support-tokio = [ "offloader", "dep:tokio" ]
-shared = [ "alloc", "dep:parking_lot" ]
 shared-filter = [ "alloc", "dep:parking_lot" ]
 either-1 = [ "dep:either-1", "polog/either-1" ]
 log-0-4 = [ "dep:log-0-4", "dep:bitflags" ]
@@ -61,6 +60,7 @@ tracing-core-0-1 = { package = "tracing-core", version = "0.1", default-features
 parking_lot = { version = "0.13.0", default-features = false }
 polog = { workspace = true, default-features = false, features = [ "test-util" ] }
 polog-test-helpers = { workspace = true }
+polog-util-test-helpers = { workspace = true }
 tokio = { version = "1.54.1", default-features = false, features = [ "macros", "rt", "rt-multi-thread" ] }
 
 [[test]]

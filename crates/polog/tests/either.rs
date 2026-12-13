@@ -60,19 +60,12 @@ fn test_either_low_level() {
         logger.log_static(TRACE_DESC, (), None, context);
         logger.log_borrowed(TRACE_DESC, &(), None, &context);
         logger.log(TRACE_DESC, &mut (), None, context);
-        logger.enter_span(
-            TRACE_DESC,
-            &mut (),
-            None,
-            span_id,
-            SpanKind::Nested,
-            context,
-        );
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
-        logger.enter_span_static(TRACE_DESC, (), None, span_id, SpanKind::Nested, context);
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
-        logger.enter_span_borrowed(TRACE_DESC, &(), None, span_id, SpanKind::Nested, &context);
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
+        logger.enter_span(TRACE_DESC, &mut (), None, span_id, context);
+        logger.exit_span(TRACE_DESC, span_id, ());
+        logger.enter_span_static(TRACE_DESC, (), None, span_id, context);
+        logger.exit_span(TRACE_DESC, span_id, ());
+        logger.enter_span_borrowed(TRACE_DESC, &(), None, span_id, &context);
+        logger.exit_span(TRACE_DESC, span_id, ());
         assert_eq!(
             tracker.take_events(),
             [
@@ -89,19 +82,12 @@ fn test_either_low_level() {
             ]
         );
 
-        logger.enter_span(
-            TRACE_DESC,
-            &mut (),
-            None,
-            span_id,
-            SpanKind::Nested,
-            context,
-        );
+        logger.enter_span(TRACE_DESC, &mut (), None, span_id, context);
         logger.enter_poll_span(TRACE_DESC, span_id, ());
         logger.pending_poll_span(TRACE_DESC, span_id, ());
         logger.enter_poll_span(TRACE_DESC, span_id, ());
         logger.ready_poll_span(TRACE_DESC, span_id, ());
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
+        logger.exit_span(TRACE_DESC, span_id, ());
         assert_eq!(
             tracker.take_events(),
             [
@@ -135,16 +121,9 @@ fn test_either_low_level_noop_misused_context() {
         logger.log_static(TRACE_DESC, (), None, context);
         logger.log_borrowed(TRACE_DESC, &(), None, &context);
         logger.log(TRACE_DESC, &mut (), None, context);
-        logger.enter_span(
-            TRACE_DESC,
-            &mut (),
-            None,
-            span_id,
-            SpanKind::Nested,
-            context,
-        );
-        logger.enter_span_static(TRACE_DESC, (), None, span_id, SpanKind::Nested, context);
-        logger.enter_span_borrowed(TRACE_DESC, &(), None, span_id, SpanKind::Nested, &context);
+        logger.enter_span(TRACE_DESC, &mut (), None, span_id, context);
+        logger.enter_span_static(TRACE_DESC, (), None, span_id, context);
+        logger.enter_span_borrowed(TRACE_DESC, &(), None, span_id, &context);
         assert_eq!(tracker.take_events(), [""; 0]);
     }
 }

@@ -48,7 +48,7 @@ tracing-0-1 = { package = "tracing", version = "0.1", default-features = false, 
 tracing-core-0-1 = { package = "tracing-core", version = "0.1", default-features = false, optional = true }
 
 [dev-dependencies]
-polog-util = { workspace = true, default-features = false, features = [ "shared", "offloader" ] }
+polog-util = { workspace = true, default-features = false, features = [ "offloader" ] }
 pretty_assertions = "1.4.1"
 
 [badges.maintenance]

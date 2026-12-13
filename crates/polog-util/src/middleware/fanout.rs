@@ -1,10 +1,6 @@
-use alloc::sync::Arc;
 use core::array;
 
-use polog::{
-    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, Handler, LevelFilter, LogArgs,
-    SharedHandler, SpanId, SpanKind, StaticLogArgs,
-};
+use polog::{BaseHandler, ContextArgs, Descriptor, Handler, LevelFilter, SpanId, TakeSendable};
 
 use crate::{BaseExternalHandler, ExternalArgs, ExternalDescriptor, ExternalHandler};
 
@@ -52,7 +48,7 @@ use crate::{BaseExternalHandler, ExternalArgs, ExternalDescriptor, ExternalHandl
 #[derive(Clone, Debug)]
 pub struct Fanout<Hs, const N: usize> {
     handlers: Hs,
-    disabled_spans: [dashmap::DashSet<SpanId>; N],
+    entered_spans: [dashmap::DashSet<SpanId>; N],
 }
 
 /// One‑branch [`Fanout`]: `Fanout<(H1,), 1>`.
@@ -78,7 +74,7 @@ impl<Hs, const N: usize> Fanout<Hs, N> {
     pub fn new(handlers: Hs) -> Self {
         Self {
             handlers,
-            disabled_spans: array::from_fn(|_| dashmap::DashSet::new()),
+            entered_spans: array::from_fn(|_| dashmap::DashSet::new()),
         }
     }
 }
@@ -91,7 +87,7 @@ where
     fn default() -> Self {
         Self {
             handlers: Hs::default(),
-            disabled_spans: array::from_fn(|_| dashmap::DashSet::new()),
+            entered_spans: array::from_fn(|_| dashmap::DashSet::new()),
         }
     }
 }
@@ -101,18 +97,13 @@ where
     T1: BaseHandler,
 {
     #[inline]
-    fn span_id_generator(&self) -> SpanId {
-        <T1>::span_id_generator(&self.handlers.0)
+    fn flush_blocking(&self) {
+        <T1>::flush_blocking(&self.handlers.0);
     }
 
     #[inline]
-    fn flush_blocking(&mut self) {
-        <T1>::flush_blocking(&mut self.handlers.0);
-    }
-
-    #[inline]
-    fn flush_on_panic(&mut self) {
-        <T1>::flush_on_panic(&mut self.handlers.0);
+    fn flush_on_panic(&self) {
+        <T1>::flush_on_panic(&self.handlers.0);
     }
 
     #[inline]
@@ -125,8 +116,8 @@ where
     }
 
     #[inline]
-    fn panic(&mut self, descriptor: &'static Descriptor, span_id: Option<SpanId>) -> ! {
-        <T1>::panic(&mut self.handlers.0, descriptor, span_id)
+    fn panic(&self, descriptor: &'static Descriptor, span_id: Option<SpanId>) -> ! {
+        <T1>::panic(&self.handlers.0, descriptor, span_id)
     }
 }
 
@@ -136,229 +127,64 @@ where
     Context: Clone + ContextArgs,
 {
     #[inline]
-    fn exit_span(
-        &mut self,
-        descriptor: &'static Descriptor,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: Context,
-    ) {
-        let was_enabled = [self.disabled_spans[0].remove(&span_id).is_none()];
-
-        if was_enabled[0] {
-            <T1>::exit_span(
-                &mut self.handlers.0,
-                descriptor,
-                span_id,
-                span_kind,
-                context,
-            );
-        }
+    fn is_enabled(&self, descriptor: &'static Descriptor, context: &Context) -> bool {
+        <T1>::is_enabled(&self.handlers.0, descriptor, context)
     }
 
     #[inline]
-    fn enter_poll_span(
-        &mut self,
+    fn log(
+        &self,
         descriptor: &'static Descriptor,
+        args: &mut (dyn '_ + polog::DynLogArgs<'_>),
+        span_id: Option<SpanId>,
+        context: Context,
+    ) {
+        <T1>::log(&self.handlers.0, descriptor, args, span_id, context);
+    }
+
+    #[inline]
+    fn enter_span(
+        &self,
+        descriptor: &'static Descriptor,
+        args: &mut (dyn '_ + polog::DynLogArgs<'_>),
+        parent_span_id: Option<SpanId>,
         span_id: SpanId,
         context: Context,
     ) {
-        let is_enabled = [!self.disabled_spans[0].contains(&span_id)];
+        <T1>::enter_span(
+            &self.handlers.0,
+            descriptor,
+            args,
+            parent_span_id,
+            span_id,
+            context,
+        );
+    }
 
-        if is_enabled[0] {
-            <T1>::enter_poll_span(&mut self.handlers.0, descriptor, span_id, context);
-        }
+    #[inline]
+    fn exit_span(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context) {
+        <T1>::exit_span(&self.handlers.0, descriptor, span_id, context);
+    }
+
+    #[inline]
+    fn enter_poll_span(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context) {
+        <T1>::enter_poll_span(&self.handlers.0, descriptor, span_id, context);
     }
 
     #[inline]
     fn pending_poll_span(
-        &mut self,
-        descriptor: &'static Descriptor,
-        span_id: SpanId,
-        context: Context,
-    ) {
-        let is_enabled = [!self.disabled_spans[0].contains(&span_id)];
-
-        if is_enabled[0] {
-            <T1>::pending_poll_span(&mut self.handlers.0, descriptor, span_id, context);
-        }
-    }
-
-    #[inline]
-    fn ready_poll_span(
-        &mut self,
-        descriptor: &'static Descriptor,
-        span_id: SpanId,
-        context: Context,
-    ) {
-        let is_enabled = [!self.disabled_spans[0].contains(&span_id)];
-
-        if is_enabled[0] {
-            <T1>::ready_poll_span(&mut self.handlers.0, descriptor, span_id, context);
-        }
-    }
-}
-
-impl<T1, Context> Handler<Context> for Fanout<(T1,), 1>
-where
-    T1: Handler<Context>,
-    Context: Clone + ContextArgs,
-{
-    type EnrichedContext = (Option<T1::EnrichedContext>,);
-    #[inline]
-    fn try_enable(
         &self,
         descriptor: &'static Descriptor,
+        span_id: SpanId,
         context: Context,
-    ) -> Option<Self::EnrichedContext> {
-        let context = (<T1>::try_enable(&self.handlers.0, descriptor, context),);
-        (context.0.is_some()).then_some(context)
+    ) {
+        <T1>::pending_poll_span(&self.handlers.0, descriptor, span_id, context);
     }
 
     #[inline]
-    fn log<'a, Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        span_id: Option<SpanId>,
-        context: Self::EnrichedContext,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        if let Some(context) = context.0 {
-            <T1>::log(&mut self.handlers.0, descriptor, args, span_id, context);
-        }
+    fn ready_poll_span(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context) {
+        <T1>::ready_poll_span(&self.handlers.0, descriptor, span_id, context);
     }
-
-    #[inline]
-    fn enter_span<'a, Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: Self::EnrichedContext,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        if context.0.is_none() {
-            let _is_newly_inserted: bool = self.disabled_spans[0].insert(span_id);
-        }
-
-        if let Some(context) = context.0 {
-            <T1>::enter_span(
-                &mut self.handlers.0,
-                descriptor,
-                args,
-                parent_span_id,
-                span_id,
-                span_kind,
-                context,
-            );
-        }
-    }
-
-    #[inline]
-    fn log_static<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        span_id: Option<SpanId>,
-        context: Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        if let Some(context) = context.0 {
-            <T1>::log_static(&mut self.handlers.0, descriptor, args, span_id, context);
-        }
-    }
-
-    #[inline]
-    fn enter_span_static<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        if context.0.is_none() {
-            let _is_newly_inserted: bool = self.disabled_spans[0].insert(span_id);
-        }
-
-        if let Some(context) = context.0 {
-            <T1>::enter_span_static(
-                &mut self.handlers.0,
-                descriptor,
-                args,
-                parent_span_id,
-                span_id,
-                span_kind,
-                context,
-            );
-        }
-    }
-}
-
-impl<T1, Context> BorrowingHandler<Context> for Fanout<(T1,), 1>
-where
-    T1: BorrowingHandler<Context>,
-    Context: Clone + ContextArgs,
-{
-    #[inline]
-    fn log_borrowed<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: &Args,
-        span_id: Option<SpanId>,
-        context: &Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        if let Some(context) = &context.0 {
-            <T1>::log_borrowed(&mut self.handlers.0, descriptor, args, span_id, context);
-        }
-    }
-
-    #[inline]
-    fn enter_span_borrowed<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: &Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: &Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        if context.0.is_none() {
-            let _is_newly_inserted: bool = self.disabled_spans[0].insert(span_id);
-        }
-
-        if let Some(context) = &context.0 {
-            <T1>::enter_span_borrowed(
-                &mut self.handlers.0,
-                descriptor,
-                args,
-                parent_span_id,
-                span_id,
-                span_kind,
-                context,
-            );
-        }
-    }
-}
-
-impl<T1, Context> SharedHandler<Context> for Fanout<(T1,), 1>
-where
-    T1: SharedHandler<Context>,
-    Context: Clone + ContextArgs,
-{
 }
 
 impl<T1> BaseExternalHandler for Fanout<(T1,), 1>
@@ -386,7 +212,7 @@ where
 {
     #[inline]
     fn log_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         span_id: Option<SpanId>,
@@ -395,12 +221,12 @@ where
         Desc: ExternalDescriptor,
         Args: ExternalArgs,
     {
-        <T1>::log_external(&mut self.handlers.0, descriptor, args, span_id, context);
+        <T1>::log_external(&self.handlers.0, descriptor, args, span_id, context);
     }
 
     #[inline]
     fn new_span_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         parent_span_id: Option<SpanId>,
@@ -411,7 +237,7 @@ where
         Args: ExternalArgs,
     {
         <T1>::new_span_external(
-            &mut self.handlers.0,
+            &self.handlers.0,
             descriptor,
             args,
             parent_span_id,
@@ -422,7 +248,7 @@ where
 
     #[inline]
     fn enter_span_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         parent_span_id: Option<SpanId>,
@@ -433,7 +259,7 @@ where
         Args: ExternalArgs,
     {
         <T1>::enter_span_external(
-            &mut self.handlers.0,
+            &self.handlers.0,
             descriptor,
             args,
             parent_span_id,
@@ -443,24 +269,24 @@ where
     }
 
     #[inline]
-    fn exit_span_external<Desc>(&mut self, descriptor: &Desc, span_id: SpanId, context: Context)
+    fn exit_span_external<Desc>(&self, descriptor: &Desc, span_id: SpanId, context: Context)
     where
         Desc: ExternalDescriptor,
     {
-        <T1>::exit_span_external(&mut self.handlers.0, descriptor, span_id, context);
+        <T1>::exit_span_external(&self.handlers.0, descriptor, span_id, context);
     }
 
     #[inline]
-    fn close_span_external<Desc>(&mut self, descriptor: &Desc, span_id: SpanId, context: Context)
+    fn close_span_external<Desc>(&self, descriptor: &Desc, span_id: SpanId, context: Context)
     where
         Desc: ExternalDescriptor,
     {
-        <T1>::close_span_external(&mut self.handlers.0, descriptor, span_id, context);
+        <T1>::close_span_external(&self.handlers.0, descriptor, span_id, context);
     }
 
     #[inline]
     fn record_span_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         span_id: SpanId,
@@ -469,13 +295,13 @@ where
         Desc: ExternalDescriptor,
         Args: ExternalArgs,
     {
-        <T1>::record_span_external(&mut self.handlers.0, descriptor, args, span_id, context);
+        <T1>::record_span_external(&self.handlers.0, descriptor, args, span_id, context);
     }
 
     #[expect(clippy::similar_names, reason = "better than alternatives")]
     #[inline]
     fn link_span_external<Desc>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         followed_span_id: SpanId,
         follower_span_id: SpanId,
@@ -484,7 +310,7 @@ where
         Desc: ExternalDescriptor,
     {
         <T1>::link_span_external(
-            &mut self.handlers.0,
+            &self.handlers.0,
             descriptor,
             followed_span_id,
             follower_span_id,
@@ -524,22 +350,17 @@ macro_rules! impl_variadic {
             $type_n: BaseHandler,
         {
             #[inline]
-            fn generate_span_id(&self) -> SpanId {
-                <$type_1>::generate_span_id(&self.handlers.$field_1)
+            fn flush_blocking(&self) {
+                <$type_1>::flush_blocking(&self.handlers.$field_1);
+                $( <$type_i>::flush_blocking(&self.handlers.$field_i); )*
+                <$type_n>::flush_blocking(&self.handlers.$field_n);
             }
 
             #[inline]
-            fn flush_blocking(&mut self) {
-                <$type_1>::flush_blocking(&mut self.handlers.$field_1);
-                $( <$type_i>::flush_blocking(&mut self.handlers.$field_i); )*
-                <$type_n>::flush_blocking(&mut self.handlers.$field_n);
-            }
-
-            #[inline]
-            fn flush_on_panic(&mut self) {
-                <$type_1>::flush_on_panic(&mut self.handlers.$field_1);
-                $( <$type_i>::flush_on_panic(&mut self.handlers.$field_i); )*
-                <$type_n>::flush_on_panic(&mut self.handlers.$field_n);
+            fn flush_on_panic(&self) {
+                <$type_1>::flush_on_panic(&self.handlers.$field_1);
+                $( <$type_i>::flush_on_panic(&self.handlers.$field_i); )*
+                <$type_n>::flush_on_panic(&self.handlers.$field_n);
             }
 
             #[inline]
@@ -563,327 +384,8 @@ macro_rules! impl_variadic {
             }
 
             #[inline]
-            fn panic(&mut self, descriptor: &'static Descriptor, span_id: Option<SpanId>) -> ! {
-                <$type_1>::panic(&mut self.handlers.$field_1, descriptor, span_id)
-            }
-        }
-
-        impl< $type_1 $(, $type_i )*, $type_n , Context> DynHandler<Context>
-            for Fanout<
-                ( $type_1, $( $type_i, )* $type_n, ),
-                { count!( $field_1 $($field_i)* $field_n ) }
-            >
-        where
-            $type_1: DynHandler<Context>,
-            $( $type_i: DynHandler<Context>, )*
-            $type_n: DynHandler<Context>,
-            Context: Clone + ContextArgs,
-        {
-            #[inline]
-            fn exit_span(
-                &mut self,
-                descriptor: &'static Descriptor,
-                span_id: SpanId,
-                span_kind: SpanKind,
-                context: Context,
-            ) {
-                let was_enabled = [
-                    self.disabled_spans[ $field_1 ].remove(&span_id).is_none(),
-                    $( self.disabled_spans[ $field_i ].remove(&span_id).is_none(), )*
-                    self.disabled_spans[ $field_n ].remove(&span_id).is_none(),
-                ];
-
-                #[expect(clippy::arithmetic_side_effects, reason = "never overflows")]
-                let num_enabled = (
-                    usize::from(was_enabled[$field_1])
-                    $( + usize::from(was_enabled[$field_i]) )*
-                    + usize::from(was_enabled[$field_n])
-                );
-
-                if num_enabled == 1 {
-                    if was_enabled[$field_1] {
-                        <$type_1>::exit_span(
-                            &mut self.handlers.$field_1,
-                            descriptor,
-                            span_id,
-                            span_kind,
-                            context
-                        );
-                    }
-                    $( else if was_enabled[$field_i] {
-                        <$type_i>::exit_span(
-                            &mut self.handlers.$field_i,
-                            descriptor,
-                            span_id,
-                            span_kind,
-                            context
-                        );
-                    } )*
-                    else if was_enabled[$field_n] {
-                        <$type_n>::exit_span(
-                            &mut self.handlers.$field_n,
-                            descriptor,
-                            span_id,
-                            span_kind,
-                            context
-                        );
-                    }
-                } else if num_enabled > 1 {
-                    if was_enabled[$field_1] {
-                        let context = context.clone();
-                        <$type_1>::exit_span(
-                            &mut self.handlers.$field_1,
-                            descriptor,
-                            span_id,
-                            span_kind,
-                            context
-                        );
-                    }
-                    $( if was_enabled[$field_i] {
-                        let context = context.clone();
-                        <$type_i>::exit_span(
-                            &mut self.handlers.$field_i,
-                            descriptor,
-                            span_id,
-                            span_kind,
-                            context
-                        );
-                    } )*
-                    if was_enabled[$field_n] {
-                        <$type_n>::exit_span(
-                            &mut self.handlers.$field_n,
-                            descriptor,
-                            span_id,
-                            span_kind,
-                            context
-                        );
-                    }
-                }
-            }
-
-            #[inline]
-            fn enter_poll_span(
-                &mut self,
-                descriptor: &'static Descriptor,
-                span_id: SpanId,
-                context: Context,
-            ) {
-                let is_enabled = [
-                    !self.disabled_spans[ $field_1 ].contains(&span_id),
-                    $( !self.disabled_spans[ $field_i ].contains(&span_id), )*
-                    !self.disabled_spans[ $field_n ].contains(&span_id),
-                ];
-
-                #[expect(clippy::arithmetic_side_effects, reason = "never overflows")]
-                let num_enabled = (
-                    usize::from(is_enabled[$field_1])
-                    $( + usize::from(is_enabled[$field_i]) )*
-                    + usize::from(is_enabled[$field_n])
-                );
-
-                if num_enabled == 1 {
-                    if is_enabled[$field_1] {
-                        <$type_1>::enter_poll_span(
-                            &mut self.handlers.$field_1,
-                            descriptor,
-                            span_id,
-                            context
-                        );
-                    }
-                    $( else if is_enabled[$field_i] {
-                        <$type_i>::enter_poll_span(
-                            &mut self.handlers.$field_i,
-                            descriptor,
-                            span_id,
-                            context
-                        );
-                    } )*
-                    else if is_enabled[$field_n] {
-                        <$type_n>::enter_poll_span(
-                            &mut self.handlers.$field_n,
-                            descriptor,
-                            span_id,
-                            context
-                        );
-                    }
-                } else if num_enabled > 1 {
-                    if is_enabled[$field_1] {
-                        let context = context.clone();
-                        <$type_1>::enter_poll_span(
-                            &mut self.handlers.$field_1,
-                            descriptor,
-                            span_id,
-                            context
-                        );
-                    }
-                    $( if is_enabled[$field_i] {
-                        let context = context.clone();
-                        <$type_i>::enter_poll_span(
-                            &mut self.handlers.$field_i,
-                            descriptor,
-                            span_id,
-                            context
-                        );
-                    } )*
-                    if is_enabled[$field_n] {
-                        <$type_n>::enter_poll_span(
-                            &mut self.handlers.$field_n,
-                            descriptor,
-                            span_id,
-                            context
-                        );
-                    }
-                }
-            }
-
-            #[inline]
-            fn pending_poll_span(
-                &mut self,
-                descriptor: &'static Descriptor,
-                span_id: SpanId,
-                context: Context,
-            ) {
-                let is_enabled = [
-                    !self.disabled_spans[ $field_1 ].contains(&span_id),
-                    $( !self.disabled_spans[ $field_i ].contains(&span_id), )*
-                    !self.disabled_spans[ $field_n ].contains(&span_id),
-                ];
-
-                #[expect(clippy::arithmetic_side_effects, reason = "never overflows")]
-                let num_enabled = (
-                    usize::from(is_enabled[$field_1])
-                    $( + usize::from(is_enabled[$field_i]) )*
-                    + usize::from(is_enabled[$field_n])
-                );
-
-                if num_enabled == 1 {
-                    if is_enabled[$field_1] {
-                        <$type_1>::pending_poll_span(
-                            &mut self.handlers.$field_1,
-                            descriptor,
-                            span_id,
-                            context
-                        );
-                    }
-                    $( else if is_enabled[$field_i] {
-                        <$type_i>::pending_poll_span(
-                            &mut self.handlers.$field_i,
-                            descriptor,
-                            span_id,
-                            context
-                        );
-                    } )*
-                    else if is_enabled[$field_n] {
-                        <$type_n>::pending_poll_span(
-                            &mut self.handlers.$field_n,
-                            descriptor,
-                            span_id,
-                            context
-                        );
-                    }
-                } else if num_enabled > 1 {
-                    if is_enabled[$field_1] {
-                        let context = context.clone();
-                        <$type_1>::pending_poll_span(
-                            &mut self.handlers.$field_1,
-                            descriptor,
-                            span_id,
-                            context
-                        );
-                    }
-                    $( if is_enabled[$field_i] {
-                        let context = context.clone();
-                        <$type_i>::pending_poll_span(
-                            &mut self.handlers.$field_i,
-                            descriptor,
-                            span_id,
-                            context
-                        );
-                    } )*
-                    if is_enabled[$field_n] {
-                        <$type_n>::pending_poll_span(
-                            &mut self.handlers.$field_n,
-                            descriptor,
-                            span_id,
-                            context
-                        );
-                    }
-                }
-            }
-
-            #[inline]
-            fn ready_poll_span(
-                &mut self,
-                descriptor: &'static Descriptor,
-                span_id: SpanId,
-                context: Context,
-            ) {
-                let is_enabled = [
-                    !self.disabled_spans[ $field_1 ].contains(&span_id),
-                    $( !self.disabled_spans[ $field_i ].contains(&span_id), )*
-                    !self.disabled_spans[ $field_n ].contains(&span_id),
-                ];
-
-                #[expect(clippy::arithmetic_side_effects, reason = "never overflows")]
-                let num_enabled = (
-                    usize::from(is_enabled[$field_1])
-                    $( + usize::from(is_enabled[$field_i]) )*
-                    + usize::from(is_enabled[$field_n])
-                );
-
-                if num_enabled == 1 {
-                    if is_enabled[$field_1] {
-                        <$type_1>::ready_poll_span(
-                            &mut self.handlers.$field_1,
-                            descriptor,
-                            span_id,
-                            context
-                        );
-                    }
-                    $( else if is_enabled[$field_i] {
-                        <$type_i>::ready_poll_span(
-                            &mut self.handlers.$field_i,
-                            descriptor,
-                            span_id,
-                            context
-                        );
-                    } )*
-                    else if is_enabled[$field_n] {
-                        <$type_n>::ready_poll_span(
-                            &mut self.handlers.$field_n,
-                            descriptor,
-                            span_id,
-                            context
-                        );
-                    }
-                } else if num_enabled > 1 {
-                    if is_enabled[$field_1] {
-                        let context = context.clone();
-                        <$type_1>::ready_poll_span(
-                            &mut self.handlers.$field_1,
-                            descriptor,
-                            span_id,
-                            context
-                        );
-                    }
-                    $( if is_enabled[$field_i] {
-                        let context = context.clone();
-                        <$type_i>::ready_poll_span(
-                            &mut self.handlers.$field_i,
-                            descriptor,
-                            span_id,
-                            context
-                        );
-                    } )*
-                    if is_enabled[$field_n] {
-                        <$type_n>::ready_poll_span(
-                            &mut self.handlers.$field_n,
-                            descriptor,
-                            span_id,
-                            context
-                        );
-                    }
-                }
+            fn panic(&self, descriptor: &'static Descriptor, span_id: Option<SpanId>) -> ! {
+                <$type_1>::panic(&self.handlers.$field_1, descriptor, span_id)
             }
         }
 
@@ -898,115 +400,115 @@ macro_rules! impl_variadic {
             $type_n: Handler<Context>,
             Context: Clone + ContextArgs,
         {
-            type EnrichedContext = (
-                Option<$type_1::EnrichedContext>,
-                $( Option<$type_i::EnrichedContext>, )*
-                Option<$type_n::EnrichedContext>,
-            );
 
             #[inline]
-            fn try_enable(
+            fn is_enabled(&self,descriptor: &'static Descriptor, context: &Context) -> bool {
+                <$type_1>::is_enabled(
+                    &self.handlers.$field_1,
+                    descriptor,
+                    context,
+                )
+                $( || <$type_i>::is_enabled(
+                    &self.handlers.$field_i,
+                    descriptor,
+                    context,
+                ) )*
+                || <$type_n>::is_enabled(
+                    &self.handlers.$field_n,
+                    descriptor,
+                    context,
+                )
+            }
+
+            #[inline]
+            fn log(
                 &self,
                 descriptor: &'static Descriptor,
+                args: &mut (dyn '_ + polog::DynLogArgs<'_>),
+                span_id: Option<SpanId>,
                 context: Context,
-            ) -> Option<Self::EnrichedContext> {
-                let context = (
-                    <$type_1>::try_enable(
+            ) {
+                let is_enabled = [
+                    <$type_1>::is_enabled(
                         &self.handlers.$field_1,
                         descriptor,
-                        context.clone()
+                        &context,
                     ),
-                    $( <$type_i>::try_enable(
+                    $( <$type_i>::is_enabled(
                         &self.handlers.$field_i,
                         descriptor,
-                        context.clone()
+                        &context,
                     ), )*
-                    <$type_n>::try_enable(
+                    <$type_n>::is_enabled(
                         &self.handlers.$field_n,
                         descriptor,
-                        context
+                        &context,
                     ),
-                );
-                (
-                    context.$field_1.is_some()
-                    $( || context.$field_i.is_some() )*
-                    || context.$field_n.is_some()
-                ).then_some(context)
-            }
+                ];
 
-            #[inline]
-            fn log<'a, Args>(
-                &mut self,
-                descriptor: &'static Descriptor,
-                args: Args,
-                span_id: Option<SpanId>,
-                context: Self::EnrichedContext,
-            ) where
-                Args: LogArgs<'a>,
-            {
                 #[expect(clippy::arithmetic_side_effects, reason = "never overflows")]
-                let num_active = (
-                    usize::from(context.$field_1.is_some())
-                    $( + usize::from(context.$field_i.is_some()) )*
-                    + usize::from(context.$field_n.is_some())
+                let num_enabled = (
+                    usize::from(is_enabled[$field_1])
+                    $( + usize::from(is_enabled[$field_i]) )*
+                    + usize::from(is_enabled[$field_n])
                 );
 
-                if num_active == 1 {
-                    if let Some(context) = context.$field_1 {
+                if num_enabled == 1 {
+                    if is_enabled[$field_1] {
                         <$type_1>::log(
-                            &mut self.handlers.$field_1,
+                            &self.handlers.$field_1,
                             descriptor,
                             args,
                             span_id,
                             context,
                         );
                     }
-                    $( else if let Some(context) = context.$field_i {
+                    $( else if is_enabled[$field_i] {
                         <$type_i>::log(
-                            &mut self.handlers.$field_i,
+                            &self.handlers.$field_i,
                             descriptor,
                             args,
                             span_id,
                             context,
                         );
                     } )*
-                    else if let Some(context) = context.$field_n {
+                    else if is_enabled[$field_n] {
                         <$type_n>::log(
-                            &mut self.handlers.$field_n,
+                            &self.handlers.$field_n,
                             descriptor,
                             args,
                             span_id,
                             context,
                         );
                     }
-                } else if num_active > 1 {
-                    let args = Arc::new(args.into_sendable());
-                    if let Some(context) = context.$field_1 {
-                        let args = Arc::clone(&args);
-                        <$type_1>::log_static(
-                            &mut self.handlers.$field_1,
+                } else if num_enabled > 1 {
+                    let shared = TakeSendable::take_sendable(args);
+                    if is_enabled[$field_1] {
+                        let mut args = shared.clone();
+                        <$type_1>::log(
+                            &self.handlers.$field_1,
                             descriptor,
-                            args,
+                            &mut args,
                             span_id,
-                            context,
+                            context.clone(),
                         );
                     }
-                    $( if let Some(context) = context.$field_i {
-                        let args = Arc::clone(&args);
-                        <$type_i>::log_static(
-                            &mut self.handlers.$field_i,
+                    $( if is_enabled[$field_i] {
+                        let mut args = shared.clone();
+                        <$type_i>::log(
+                            &self.handlers.$field_i,
                             descriptor,
-                            args,
+                            &mut args,
                             span_id,
-                            context,
+                            context.clone(),
                         );
                     } )*
-                    if let Some(context) = context.$field_n {
-                        let args = Arc::clone(&args);
-                        <$type_n>::log_static(
-                            &mut self.handlers.$field_n,
+                    if is_enabled[$field_n] {
+                        let mut args = shared.clone();
+                        <$type_n>::log(
+                            &self.handlers.$field_n,
                             descriptor,
-                            args,
+                            &mut args,
                             span_id,
                             context,
                         );
@@ -1015,108 +517,115 @@ macro_rules! impl_variadic {
             }
 
             #[inline]
-            fn enter_span<'a, Args>(
-                &mut self,
+            fn enter_span(
+                &self,
                 descriptor: &'static Descriptor,
-                args: Args,
+                args: &mut (dyn '_ + polog::DynLogArgs<'_>),
                 parent_span_id: Option<SpanId>,
                 span_id: SpanId,
-                span_kind: SpanKind,
-                context: Self::EnrichedContext,
-            ) where
-                Args: LogArgs<'a>,
-            {
-                if context.$field_1.is_none() {
+                context: Context,
+            ) {
+                let is_enabled = [
+                    <$type_1>::is_enabled(
+                        &self.handlers.$field_1,
+                        descriptor,
+                        &context,
+                    ),
+                    $( <$type_i>::is_enabled(
+                        &self.handlers.$field_i,
+                        descriptor,
+                        &context,
+                    ), )*
+                    <$type_n>::is_enabled(
+                        &self.handlers.$field_n,
+                        descriptor,
+                        &context,
+                    ),
+                ];
+
+                if is_enabled[$field_1] {
                     let _is_newly_inserted: bool =
-                        self.disabled_spans[$field_1].insert(span_id);
+                        self.entered_spans[$field_1].insert(span_id);
                 }
-                $(
-                    if context.$field_i.is_none() {
-                        let _is_newly_inserted: bool =
-                            self.disabled_spans[$field_i].insert(span_id);
-                    }
-                )*
-                if context.$field_n.is_none() {
+                $( if is_enabled[$field_i] {
                     let _is_newly_inserted: bool =
-                        self.disabled_spans[$field_n].insert(span_id);
+                        self.entered_spans[$field_i].insert(span_id);
+                } )*
+                if is_enabled[$field_n] {
+                    let _is_newly_inserted: bool =
+                        self.entered_spans[$field_n].insert(span_id);
                 }
 
                 #[expect(clippy::arithmetic_side_effects, reason = "never overflows")]
-                let num_active = (
-                    usize::from(context.$field_1.is_some())
-                    $( + usize::from(context.$field_i.is_some()) )*
-                    + usize::from(context.$field_n.is_some())
+                let num_enabled = (
+                    usize::from(is_enabled[$field_1])
+                    $( + usize::from(is_enabled[$field_i]) )*
+                    + usize::from(is_enabled[$field_n])
                 );
 
-                if num_active == 1 {
-                    if let Some(context) = context.$field_1 {
+                if num_enabled == 1 {
+                    if is_enabled[$field_1] {
                         <$type_1>::enter_span(
-                            &mut self.handlers.$field_1,
+                            &self.handlers.$field_1,
                             descriptor,
                             args,
                             parent_span_id,
                             span_id,
-                            span_kind,
                             context,
                         );
                     }
-                    $( else if let Some(context) = context.$field_i {
+                    $( else if is_enabled[$field_i] {
                         <$type_i>::enter_span(
-                            &mut self.handlers.$field_i,
+                            &self.handlers.$field_i,
                             descriptor,
                             args,
                             parent_span_id,
                             span_id,
-                            span_kind,
                             context,
                         );
                     } )*
-                    else if let Some(context) = context.$field_n {
+                    else if is_enabled[$field_n] {
                         <$type_n>::enter_span(
-                            &mut self.handlers.$field_n,
+                            &self.handlers.$field_n,
                             descriptor,
                             args,
                             parent_span_id,
                             span_id,
-                            span_kind,
                             context,
                         );
                     }
-                } else if num_active > 1 {
-                    let args = Arc::new(args.into_sendable());
-                    if let Some(context) = context.$field_1 {
-                        let args = Arc::clone(&args);
-                        <$type_1>::enter_span_static(
-                            &mut self.handlers.$field_1,
+                } else if num_enabled > 1 {
+                    let shared = TakeSendable::take_sendable(args);
+                    if is_enabled[$field_1] {
+                        let mut args = shared.clone();
+                        <$type_1>::enter_span(
+                            &self.handlers.$field_1,
                             descriptor,
-                            args,
+                            &mut args,
                             parent_span_id,
                             span_id,
-                            span_kind,
-                            context,
+                            context.clone(),
                         );
                     }
-                    $( if let Some(context) = context.$field_i {
-                        let args = Arc::clone(&args);
-                        <$type_i>::enter_span_static(
-                            &mut self.handlers.$field_i,
+                    $( if is_enabled[$field_i] {
+                        let mut args = shared.clone();
+                        <$type_i>::enter_span(
+                            &self.handlers.$field_i,
                             descriptor,
-                            args,
+                            &mut args,
                             parent_span_id,
                             span_id,
-                            span_kind,
-                            context,
+                            context.clone(),
                         );
                     } )*
-                    if let Some(context) = context.$field_n {
-                        let args = Arc::clone(&args);
-                        <$type_n>::enter_span_static(
-                            &mut self.handlers.$field_n,
+                    if is_enabled[$field_n] {
+                        let mut args = shared.clone();
+                        <$type_n>::enter_span(
+                            &self.handlers.$field_n,
                             descriptor,
-                            args,
+                            &mut args,
                             parent_span_id,
                             span_id,
-                            span_kind,
                             context,
                         );
                     }
@@ -1124,317 +633,304 @@ macro_rules! impl_variadic {
             }
 
             #[inline]
-            fn log_static<Args>(
-                &mut self,
+            fn exit_span(
+                &self,
                 descriptor: &'static Descriptor,
-                args: Args,
-                span_id: Option<SpanId>,
-                context: Self::EnrichedContext,
-            ) where
-                Args: StaticLogArgs,
-            {
+                span_id: SpanId,
+                context: Context,
+            ) {
+                let is_entered = [
+                    self.entered_spans[ $field_1 ].remove(&span_id).is_some(),
+                    $( self.entered_spans[ $field_i ].remove(&span_id).is_some(), )*
+                    self.entered_spans[ $field_n ].remove(&span_id).is_some(),
+                ];
 
                 #[expect(clippy::arithmetic_side_effects, reason = "never overflows")]
-                let num_active = (
-                    usize::from(context.$field_1.is_some())
-                    $( + usize::from(context.$field_i.is_some()) )*
-                    + usize::from(context.$field_n.is_some())
+                let num_enabled = (
+                    usize::from(is_entered[$field_1])
+                    $( + usize::from(is_entered[$field_i]) )*
+                    + usize::from(is_entered[$field_n])
                 );
 
-                if num_active == 1 {
-                    if let Some(context) = context.$field_1 {
-                        <$type_1>::log_static(
-                            &mut self.handlers.$field_1,
+                if num_enabled == 1 {
+                    if is_entered[$field_1] {
+                        <$type_1>::exit_span(
+                            &self.handlers.$field_1,
                             descriptor,
-                            args,
                             span_id,
-                            context,
+                            context
                         );
                     }
-                    $( else if let Some(context) = context.$field_i {
-                        <$type_i>::log_static(&mut self.handlers.$field_i,
+                    $( else if is_entered[$field_i] {
+                        <$type_i>::exit_span(
+                            &self.handlers.$field_i,
                             descriptor,
-                            args,
                             span_id,
-                            context,
+                            context
                         );
                     } )*
-                    else if let Some(context) = context.$field_n {
-                        <$type_n>::log_static(
-                            &mut self.handlers.$field_n,
+                    else if is_entered[$field_n] {
+                        <$type_n>::exit_span(
+                            &self.handlers.$field_n,
                             descriptor,
-                            args,
                             span_id,
-                            context,
+                            context
                         );
                     }
-                } else if num_active > 1 {
-                    let args = Arc::new(args);
-                    if let Some(context) = context.$field_1 {
-                        let args = Arc::clone(&args);
-                        <$type_1>::log_static(&mut self.handlers.$field_1,
+                } else if num_enabled > 1 {
+                    if is_entered[$field_1] {
+                        let context = context.clone();
+                        <$type_1>::exit_span(
+                            &self.handlers.$field_1,
                             descriptor,
-                            args,
                             span_id,
-                            context,
+                            context
                         );
                     }
-                    $( if let Some(context) = context.$field_i {
-                        let args = Arc::clone(&args);
-                        <$type_i>::log_static(&mut self.handlers.$field_i,
+                    $( if is_entered[$field_i] {
+                        let context = context.clone();
+                        <$type_i>::exit_span(
+                            &self.handlers.$field_i,
                             descriptor,
-                            args,
                             span_id,
-                            context,
+                            context
                         );
                     } )*
-                    if let Some(context) = context.$field_n {
-                        let args = Arc::clone(&args);
-                        <$type_n>::log_static(
-                            &mut self.handlers.$field_n,
+                    if is_entered[$field_n] {
+                        <$type_n>::exit_span(
+                            &self.handlers.$field_n,
                             descriptor,
-                            args,
                             span_id,
-                            context,
+                            context
                         );
                     }
                 }
             }
 
             #[inline]
-            fn enter_span_static<Args>(
-                &mut self,
+            fn enter_poll_span(
+                &self,
                 descriptor: &'static Descriptor,
-                args: Args,
-                parent_span_id: Option<SpanId>,
                 span_id: SpanId,
-                span_kind: SpanKind,
-                context: Self::EnrichedContext,
-            ) where
-                Args: StaticLogArgs,
-            {
-                if context.$field_1.is_none() {
-                    let _is_newly_inserted: bool =
-                        self.disabled_spans[$field_1].insert(span_id);
-                }
-                $(
-                    if context.$field_i.is_none() {
-                        let _is_newly_inserted: bool =
-                            self.disabled_spans[$field_i].insert(span_id);
-                    }
-                )*
-                if context.$field_n.is_none() {
-                    let _is_newly_inserted: bool =
-                        self.disabled_spans[$field_n].insert(span_id);
-                }
+                context: Context,
+            ) {
+                let is_entered = [
+                    self.entered_spans[ $field_1 ].contains(&span_id),
+                    $( self.entered_spans[ $field_i ].contains(&span_id), )*
+                    self.entered_spans[ $field_n ].contains(&span_id),
+                ];
 
                 #[expect(clippy::arithmetic_side_effects, reason = "never overflows")]
-                let num_active = (
-                    usize::from(context.$field_1.is_some())
-                    $( + usize::from(context.$field_i.is_some()) )*
-                    + usize::from(context.$field_n.is_some())
+                let num_enabled = (
+                    usize::from(is_entered[$field_1])
+                    $( + usize::from(is_entered[$field_i]) )*
+                    + usize::from(is_entered[$field_n])
                 );
 
-                if num_active == 1 {
-                    if let Some(context) = context.$field_1 {
-                        <$type_1>::enter_span_static(
-                            &mut self.handlers.$field_1,
+                if num_enabled == 1 {
+                    if is_entered[$field_1] {
+                        <$type_1>::enter_poll_span(
+                            &self.handlers.$field_1,
                             descriptor,
-                            args,
-                            parent_span_id,
                             span_id,
-                            span_kind,
-                            context,
+                            context
                         );
                     }
-                    $( else if let Some(context) = context.$field_i {
-                        <$type_i>::enter_span_static(
-                            &mut self.handlers.$field_i,
+                    $( else if is_entered[$field_i] {
+                        <$type_i>::enter_poll_span(
+                            &self.handlers.$field_i,
                             descriptor,
-                            args,
-                            parent_span_id,
                             span_id,
-                            span_kind,
-                            context,
+                            context
                         );
                     } )*
-                    else if let Some(context) = context.$field_n {
-                        <$type_n>::enter_span_static(
-                            &mut self.handlers.$field_n,
+                    else if is_entered[$field_n] {
+                        <$type_n>::enter_poll_span(
+                            &self.handlers.$field_n,
                             descriptor,
-                            args,
-                            parent_span_id,
                             span_id,
-                            span_kind,
-                            context,
+                            context
                         );
                     }
-                } else if num_active > 1 {
-                    let args = Arc::new(args);
-                    if let Some(context) = context.$field_1 {
-                        let args = Arc::clone(&args);
-                        <$type_1>::enter_span_static(
-                            &mut self.handlers.$field_1,
+                } else if num_enabled > 1 {
+                    if is_entered[$field_1] {
+                        let context = context.clone();
+                        <$type_1>::enter_poll_span(
+                            &self.handlers.$field_1,
                             descriptor,
-                            args,
-                            parent_span_id,
                             span_id,
-                            span_kind,
-                            context,
+                            context
                         );
                     }
-                    $( if let Some(context) = context.$field_i {
-                        let args = Arc::clone(&args);
-                        <$type_i>::enter_span_static(
-                            &mut self.handlers.$field_i,
+                    $( if is_entered[$field_i] {
+                        let context = context.clone();
+                        <$type_i>::enter_poll_span(
+                            &self.handlers.$field_i,
                             descriptor,
-                            args,
-                            parent_span_id,
                             span_id,
-                            span_kind,
-                            context,
+                            context
                         );
                     } )*
-                    if let Some(context) = context.$field_n {
-                        let args = Arc::clone(&args);
-                        <$type_n>::enter_span_static(
-                            &mut self.handlers.$field_n,
+                    if is_entered[$field_n] {
+                        <$type_n>::enter_poll_span(
+                            &self.handlers.$field_n,
                             descriptor,
-                            args,
-                            parent_span_id,
                             span_id,
-                            span_kind,
-                            context,
+                            context
                         );
                     }
                 }
             }
-        }
-
-        impl< $type_1 $(, $type_i )*, $type_n , Context> BorrowingHandler<Context>
-            for Fanout<
-                ( $type_1, $( $type_i, )* $type_n, ),
-                { count!( $field_1 $($field_i)* $field_n ) }
-            >
-        where
-            $type_1: BorrowingHandler<Context>,
-            $( $type_i: BorrowingHandler<Context>, )*
-            $type_n: BorrowingHandler<Context>,
-            Context: Clone + ContextArgs,
-        {
-            #[inline]
-            fn log_borrowed<Args>(
-                &mut self,
-                descriptor: &'static Descriptor,
-                args: &Args,
-                span_id: Option<SpanId>,
-                context: &Self::EnrichedContext,
-            ) where
-                Args: StaticLogArgs,
-            {
-                if let Some(context) = &context.$field_1 {
-                    <$type_1>::log_borrowed(
-                        &mut self.handlers.$field_1,
-                        descriptor,
-                        args,
-                        span_id,
-                        context,
-                    );
-                }
-                $( if let Some(context) = &context.$field_i {
-                    <$type_i>::log_borrowed(
-                        &mut self.handlers.$field_i,
-                        descriptor,
-                        args,
-                        span_id,
-                        context,
-                    );
-                } )*
-                if let Some(context) = &context.$field_n {
-                    <$type_n>::log_borrowed(
-                        &mut self.handlers.$field_n,
-                        descriptor,
-                        args,
-                        span_id,
-                        context,
-                    );
-                }
-            }
 
             #[inline]
-            fn enter_span_borrowed<Args>(
-                &mut self,
+            fn pending_poll_span(
+                &self,
                 descriptor: &'static Descriptor,
-                args: &Args,
-                parent_span_id: Option<SpanId>,
                 span_id: SpanId,
-                span_kind: SpanKind,
-                context: &Self::EnrichedContext,
-            ) where
-                Args: StaticLogArgs,
-            {
-                if context.$field_1.is_none() {
-                    let _is_newly_inserted: bool =
-                        self.disabled_spans[$field_1].insert(span_id);
-                }
-                $(
-                    if context.$field_i.is_none() {
-                        let _is_newly_inserted: bool =
-                            self.disabled_spans[$field_i].insert(span_id);
-                    }
-                )*
-                if context.$field_n.is_none() {
-                    let _is_newly_inserted: bool =
-                        self.disabled_spans[$field_n].insert(span_id);
-                }
+                context: Context,
+            ) {
+                let is_entered = [
+                    !self.entered_spans[ $field_1 ].contains(&span_id),
+                    $( !self.entered_spans[ $field_i ].contains(&span_id), )*
+                    !self.entered_spans[ $field_n ].contains(&span_id),
+                ];
 
-                if let Some(context) = &context.$field_1 {
-                    <$type_1>::enter_span_borrowed(
-                        &mut self.handlers.$field_1,
-                        descriptor,
-                        args,
-                        parent_span_id,
-                        span_id,
-                        span_kind,
-                        context,
-                    );
-                }
-                $( if let Some(context) = &context.$field_i {
-                    <$type_i>::enter_span_borrowed(
-                        &mut self.handlers.$field_i,
-                        descriptor,
-                        args,
-                        parent_span_id,
-                        span_id,
-                        span_kind,
-                        context,
-                    );
-                } )*
-                if let Some(context) = &context.$field_n {
-                    <$type_n>::enter_span_borrowed(
-                        &mut self.handlers.$field_n,
-                        descriptor,
-                        args,
-                        parent_span_id,
-                        span_id,
-                        span_kind,
-                        context,
-                    );
+                #[expect(clippy::arithmetic_side_effects, reason = "never overflows")]
+                let num_enabled = (
+                    usize::from(is_entered[$field_1])
+                    $( + usize::from(is_entered[$field_i]) )*
+                    + usize::from(is_entered[$field_n])
+                );
+
+                if num_enabled == 1 {
+                    if is_entered[$field_1] {
+                        <$type_1>::pending_poll_span(
+                            &self.handlers.$field_1,
+                            descriptor,
+                            span_id,
+                            context
+                        );
+                    }
+                    $( else if is_entered[$field_i] {
+                        <$type_i>::pending_poll_span(
+                            &self.handlers.$field_i,
+                            descriptor,
+                            span_id,
+                            context
+                        );
+                    } )*
+                    else if is_entered[$field_n] {
+                        <$type_n>::pending_poll_span(
+                            &self.handlers.$field_n,
+                            descriptor,
+                            span_id,
+                            context
+                        );
+                    }
+                } else if num_enabled > 1 {
+                    if is_entered[$field_1] {
+                        let context = context.clone();
+                        <$type_1>::pending_poll_span(
+                            &self.handlers.$field_1,
+                            descriptor,
+                            span_id,
+                            context
+                        );
+                    }
+                    $( if is_entered[$field_i] {
+                        let context = context.clone();
+                        <$type_i>::pending_poll_span(
+                            &self.handlers.$field_i,
+                            descriptor,
+                            span_id,
+                            context
+                        );
+                    } )*
+                    if is_entered[$field_n] {
+                        <$type_n>::pending_poll_span(
+                            &self.handlers.$field_n,
+                            descriptor,
+                            span_id,
+                            context
+                        );
+                    }
                 }
             }
-        }
 
-        impl< $type_1 $(, $type_i )*, $type_n , Context> SharedHandler<Context>
-            for Fanout<
-                ( $type_1, $( $type_i, )* $type_n, ),
-                { count!( $field_1 $($field_i)* $field_n ) }
-            >
-        where
-            $type_1: SharedHandler<Context>,
-            $( $type_i: SharedHandler<Context>, )*
-            $type_n: SharedHandler<Context>,
-            Context: Clone + ContextArgs,
-        {
+            #[inline]
+            fn ready_poll_span(
+                &self,
+                descriptor: &'static Descriptor,
+                span_id: SpanId,
+                context: Context,
+            ) {
+                let is_entered = [
+                    !self.entered_spans[ $field_1 ].contains(&span_id),
+                    $( !self.entered_spans[ $field_i ].contains(&span_id), )*
+                    !self.entered_spans[ $field_n ].contains(&span_id),
+                ];
+
+                #[expect(clippy::arithmetic_side_effects, reason = "never overflows")]
+                let num_enabled = (
+                    usize::from(is_entered[$field_1])
+                    $( + usize::from(is_entered[$field_i]) )*
+                    + usize::from(is_entered[$field_n])
+                );
+
+                if num_enabled == 1 {
+                    if is_entered[$field_1] {
+                        <$type_1>::ready_poll_span(
+                            &self.handlers.$field_1,
+                            descriptor,
+                            span_id,
+                            context
+                        );
+                    }
+                    $( else if is_entered[$field_i] {
+                        <$type_i>::ready_poll_span(
+                            &self.handlers.$field_i,
+                            descriptor,
+                            span_id,
+                            context
+                        );
+                    } )*
+                    else if is_entered[$field_n] {
+                        <$type_n>::ready_poll_span(
+                            &self.handlers.$field_n,
+                            descriptor,
+                            span_id,
+                            context
+                        );
+                    }
+                } else if num_enabled > 1 {
+                    if is_entered[$field_1] {
+                        let context = context.clone();
+                        <$type_1>::ready_poll_span(
+                            &self.handlers.$field_1,
+                            descriptor,
+                            span_id,
+                            context
+                        );
+                    }
+                    $( if is_entered[$field_i] {
+                        let context = context.clone();
+                        <$type_i>::ready_poll_span(
+                            &self.handlers.$field_i,
+                            descriptor,
+                            span_id,
+                            context
+                        );
+                    } )*
+                    if is_entered[$field_n] {
+                        <$type_n>::ready_poll_span(
+                            &self.handlers.$field_n,
+                            descriptor,
+                            span_id,
+                            context
+                        );
+                    }
+                }
+            }
         }
 
         impl< $type_1 $(, $type_i )*, $type_n> BaseExternalHandler
@@ -1487,7 +983,7 @@ macro_rules! impl_variadic {
         {
             #[inline]
             fn log_external<Desc, Args>(
-                &mut self,
+                &self,
                 descriptor: &Desc,
                 args: &Args,
                 span_id: Option<SpanId>,
@@ -1521,7 +1017,7 @@ macro_rules! impl_variadic {
                 if num_enabled == 1 {
                     if is_enabled[$field_1] {
                         <$type_1>::log_external(
-                            &mut self.handlers.$field_1,
+                            &self.handlers.$field_1,
                             descriptor,
                             args,
                             span_id,
@@ -1530,7 +1026,7 @@ macro_rules! impl_variadic {
                     }
                     $( else if is_enabled[$field_i] {
                         <$type_i>::log_external(
-                            &mut self.handlers.$field_i,
+                            &self.handlers.$field_i,
                             descriptor,
                             args,
                             span_id,
@@ -1539,7 +1035,7 @@ macro_rules! impl_variadic {
                     } )*
                     else if is_enabled[$field_n] {
                         <$type_n>::log_external(
-                            &mut self.handlers.$field_n,
+                            &self.handlers.$field_n,
                             descriptor,
                             args,
                             span_id,
@@ -1549,7 +1045,7 @@ macro_rules! impl_variadic {
                 } else if num_enabled > 1 {
                     if is_enabled[$field_1] {
                         <$type_1>::log_external(
-                            &mut self.handlers.$field_1,
+                            &self.handlers.$field_1,
                             descriptor,
                             args,
                             span_id,
@@ -1558,7 +1054,7 @@ macro_rules! impl_variadic {
                     }
                     $( if is_enabled[$field_i] {
                         <$type_i>::log_external(
-                            &mut self.handlers.$field_i,
+                            &self.handlers.$field_i,
                             descriptor,
                             args,
                             span_id,
@@ -1567,7 +1063,7 @@ macro_rules! impl_variadic {
                     } )*
                     if is_enabled[$field_n] {
                         <$type_n>::log_external(
-                            &mut self.handlers.$field_n,
+                            &self.handlers.$field_n,
                             descriptor,
                             args,
                             span_id,
@@ -1579,7 +1075,7 @@ macro_rules! impl_variadic {
 
             #[inline]
             fn new_span_external<Desc, Args>(
-                &mut self,
+                &self,
                 descriptor: &Desc,
                 args: &Args,
                 parent_span_id: Option<SpanId>,
@@ -1614,7 +1110,7 @@ macro_rules! impl_variadic {
                 if num_enabled == 1 {
                     if is_enabled[$field_1] {
                         <$type_1>::new_span_external(
-                            &mut self.handlers.$field_1,
+                            &self.handlers.$field_1,
                             descriptor,
                             args,
                             parent_span_id,
@@ -1624,7 +1120,7 @@ macro_rules! impl_variadic {
                     }
                     $( else if is_enabled[$field_i] {
                         <$type_i>::new_span_external(
-                            &mut self.handlers.$field_i,
+                            &self.handlers.$field_i,
                             descriptor,
                             args,
                             parent_span_id,
@@ -1634,7 +1130,7 @@ macro_rules! impl_variadic {
                     } )*
                     else if is_enabled[$field_n] {
                         <$type_n>::new_span_external(
-                            &mut self.handlers.$field_n,
+                            &self.handlers.$field_n,
                             descriptor,
                             args,
                             parent_span_id,
@@ -1645,7 +1141,7 @@ macro_rules! impl_variadic {
                 } else if num_enabled > 1 {
                     if is_enabled[$field_1] {
                         <$type_1>::new_span_external(
-                            &mut self.handlers.$field_1,
+                            &self.handlers.$field_1,
                             descriptor,
                             args,
                             parent_span_id,
@@ -1655,7 +1151,7 @@ macro_rules! impl_variadic {
                     }
                     $( if is_enabled[$field_i] {
                         <$type_i>::new_span_external(
-                            &mut self.handlers.$field_i,
+                            &self.handlers.$field_i,
                             descriptor,
                             args,
                             parent_span_id,
@@ -1665,7 +1161,7 @@ macro_rules! impl_variadic {
                     } )*
                     if is_enabled[$field_n] {
                         <$type_n>::new_span_external(
-                            &mut self.handlers.$field_n,
+                            &self.handlers.$field_n,
                             descriptor,
                             args,
                             parent_span_id,
@@ -1678,7 +1174,7 @@ macro_rules! impl_variadic {
 
             #[inline]
             fn enter_span_external<Desc, Args>(
-                &mut self,
+                &self,
                 descriptor: &Desc,
                 args: &Args,
                 parent_span_id: Option<SpanId>,
@@ -1713,7 +1209,7 @@ macro_rules! impl_variadic {
                 if num_enabled == 1 {
                     if is_enabled[$field_1] {
                         <$type_1>::enter_span_external(
-                            &mut self.handlers.$field_1,
+                            &self.handlers.$field_1,
                             descriptor,
                             args,
                             parent_span_id,
@@ -1723,7 +1219,7 @@ macro_rules! impl_variadic {
                     }
                     $( else if is_enabled[$field_i] {
                         <$type_i>::enter_span_external(
-                            &mut self.handlers.$field_i,
+                            &self.handlers.$field_i,
                             descriptor,
                             args,
                             parent_span_id,
@@ -1733,7 +1229,7 @@ macro_rules! impl_variadic {
                     } )*
                     else if is_enabled[$field_n] {
                         <$type_n>::enter_span_external(
-                            &mut self.handlers.$field_n,
+                            &self.handlers.$field_n,
                             descriptor,
                             args,
                             parent_span_id,
@@ -1744,7 +1240,7 @@ macro_rules! impl_variadic {
                 } else if num_enabled > 1 {
                     if is_enabled[$field_1] {
                         <$type_1>::enter_span_external(
-                            &mut self.handlers.$field_1,
+                            &self.handlers.$field_1,
                             descriptor,
                             args,
                             parent_span_id,
@@ -1754,7 +1250,7 @@ macro_rules! impl_variadic {
                     }
                     $( if is_enabled[$field_i] {
                         <$type_i>::enter_span_external(
-                            &mut self.handlers.$field_i,
+                            &self.handlers.$field_i,
                             descriptor,
                             args,
                             parent_span_id,
@@ -1764,7 +1260,7 @@ macro_rules! impl_variadic {
                     } )*
                     if is_enabled[$field_n] {
                         <$type_n>::enter_span_external(
-                            &mut self.handlers.$field_n,
+                            &self.handlers.$field_n,
                             descriptor,
                             args,
                             parent_span_id,
@@ -1777,7 +1273,7 @@ macro_rules! impl_variadic {
 
             #[inline]
             fn exit_span_external<Desc>(
-                &mut self,
+                &self,
                 descriptor: &Desc,
                 span_id: SpanId,
                 context: Context
@@ -1785,66 +1281,66 @@ macro_rules! impl_variadic {
             where
                 Desc: ExternalDescriptor,
             {
-                let was_enabled = [
-                    self.disabled_spans[$field_1].remove(&span_id).is_none(),
-                    $( self.disabled_spans[$field_i].remove(&span_id).is_none(), )*
-                    self.disabled_spans[$field_n].remove(&span_id).is_none(),
+                let is_entered = [
+                    self.entered_spans[$field_1].remove(&span_id).is_none(),
+                    $( self.entered_spans[$field_i].remove(&span_id).is_none(), )*
+                    self.entered_spans[$field_n].remove(&span_id).is_none(),
                 ];
 
                 #[expect(clippy::arithmetic_side_effects, reason = "never overflows")]
                 let num_enabled = (
-                    usize::from(was_enabled[$field_1])
-                    $( + usize::from(was_enabled[$field_i]) )*
-                    + usize::from(was_enabled[$field_n])
+                    usize::from(is_entered[$field_1])
+                    $( + usize::from(is_entered[$field_i]) )*
+                    + usize::from(is_entered[$field_n])
                 );
 
                 if num_enabled == 1 {
-                    if was_enabled[$field_1] {
+                    if is_entered[$field_1] {
                         <$type_1>::exit_span_external(
-                            &mut self.handlers.$field_1,
+                            &self.handlers.$field_1,
                             descriptor,
                             span_id,
                             context
                         );
                     }
-                    $( else if was_enabled[$field_i] {
+                    $( else if is_entered[$field_i] {
                         <$type_i>::exit_span_external(
-                            &mut self.handlers.$field_i,
+                            &self.handlers.$field_i,
                             descriptor,
                             span_id,
                             context
                         );
                     } )*
-                    else if was_enabled[$field_n] {
+                    else if is_entered[$field_n] {
                         <$type_n>::exit_span_external(
-                            &mut self.handlers.$field_n,
+                            &self.handlers.$field_n,
                             descriptor,
                             span_id,
                             context
                         );
                     }
                 } else if num_enabled > 1 {
-                    if was_enabled[$field_1] {
+                    if is_entered[$field_1] {
                         let context = context.clone();
                         <$type_1>::exit_span_external(
-                            &mut self.handlers.$field_1,
+                            &self.handlers.$field_1,
                             descriptor,
                             span_id,
                             context
                         );
                     }
-                    $( if was_enabled[$field_i] {
+                    $( if is_entered[$field_i] {
                         let context = context.clone();
                         <$type_i>::exit_span_external(
-                            &mut self.handlers.$field_i,
+                            &self.handlers.$field_i,
                             descriptor,
                             span_id,
                             context
                         );
                     } )*
-                    if was_enabled[$field_n] {
+                    if is_entered[$field_n] {
                         <$type_n>::exit_span_external(
-                            &mut self.handlers.$field_n,
+                            &self.handlers.$field_n,
                             descriptor,
                             span_id,
                             context
@@ -1854,51 +1350,51 @@ macro_rules! impl_variadic {
             }
 
             #[inline]
-            fn close_span_external<Desc>(&mut self, descriptor: &Desc, span_id: SpanId, context: Context)
+            fn close_span_external<Desc>(&self, descriptor: &Desc, span_id: SpanId, context: Context)
             where
                 Desc: ExternalDescriptor,
             {
-                let was_enabled = [
-                    self.disabled_spans[$field_1].remove(&span_id).is_none(),
-                    $( self.disabled_spans[$field_i].remove(&span_id).is_none(), )*
-                    self.disabled_spans[$field_n].remove(&span_id).is_none(),
+                let is_entered = [
+                    self.entered_spans[$field_1].remove(&span_id).is_none(),
+                    $( self.entered_spans[$field_i].remove(&span_id).is_none(), )*
+                    self.entered_spans[$field_n].remove(&span_id).is_none(),
                 ];
 
                 #[expect(clippy::arithmetic_side_effects, reason = "never overflows")]
                 let num_enabled = (
-                    usize::from(was_enabled[$field_1])
-                    $( + usize::from(was_enabled[$field_i]) )*
-                    + usize::from(was_enabled[$field_n])
+                    usize::from(is_entered[$field_1])
+                    $( + usize::from(is_entered[$field_i]) )*
+                    + usize::from(is_entered[$field_n])
                 );
 
                 if num_enabled == 1 {
-                    if was_enabled[$field_1] {
-                        <$type_1>::close_span_external(&mut self.handlers.$field_1, descriptor, span_id, context);
+                    if is_entered[$field_1] {
+                        <$type_1>::close_span_external(&self.handlers.$field_1, descriptor, span_id, context);
                     }
-                    $( else if was_enabled[$field_i] {
-                        <$type_i>::close_span_external(&mut self.handlers.$field_i, descriptor, span_id, context);
+                    $( else if is_entered[$field_i] {
+                        <$type_i>::close_span_external(&self.handlers.$field_i, descriptor, span_id, context);
                     } )*
-                    else if was_enabled[$field_n] {
-                        <$type_n>::close_span_external(&mut self.handlers.$field_n, descriptor, span_id, context);
+                    else if is_entered[$field_n] {
+                        <$type_n>::close_span_external(&self.handlers.$field_n, descriptor, span_id, context);
                     }
                 } else if num_enabled > 1 {
-                    if was_enabled[$field_1] {
+                    if is_entered[$field_1] {
                         let context = context.clone();
-                        <$type_1>::close_span_external(&mut self.handlers.$field_1, descriptor, span_id, context);
+                        <$type_1>::close_span_external(&self.handlers.$field_1, descriptor, span_id, context);
                     }
-                    $( if was_enabled[$field_i] {
+                    $( if is_entered[$field_i] {
                         let context = context.clone();
-                        <$type_i>::close_span_external(&mut self.handlers.$field_i, descriptor, span_id, context);
+                        <$type_i>::close_span_external(&self.handlers.$field_i, descriptor, span_id, context);
                     } )*
-                    if was_enabled[$field_n] {
-                        <$type_n>::close_span_external(&mut self.handlers.$field_n, descriptor, span_id, context);
+                    if is_entered[$field_n] {
+                        <$type_n>::close_span_external(&self.handlers.$field_n, descriptor, span_id, context);
                     }
                 }
             }
 
             #[inline]
             fn record_span_external<Desc, Args>(
-                &mut self,
+                &self,
                 descriptor: &Desc,
                 args: &Args,
                 span_id: SpanId,
@@ -1908,9 +1404,9 @@ macro_rules! impl_variadic {
                 Args: ExternalArgs,
             {
                 let is_enabled = [
-                    !self.disabled_spans[$field_1].contains(&span_id),
-                    $( !self.disabled_spans[$field_i].contains(&span_id), )*
-                    !self.disabled_spans[$field_n].contains(&span_id),
+                    !self.entered_spans[$field_1].contains(&span_id),
+                    $( !self.entered_spans[$field_i].contains(&span_id), )*
+                    !self.entered_spans[$field_n].contains(&span_id),
                 ];
 
                 #[expect(clippy::arithmetic_side_effects, reason = "never overflows")]
@@ -1922,32 +1418,32 @@ macro_rules! impl_variadic {
 
                 if num_enabled == 1 {
                     if is_enabled[$field_1] {
-                        <$type_1>::record_span_external(&mut self.handlers.$field_1, descriptor, args, span_id, context);
+                        <$type_1>::record_span_external(&self.handlers.$field_1, descriptor, args, span_id, context);
                     }
                     $( else if is_enabled[$field_i] {
-                        <$type_i>::record_span_external(&mut self.handlers.$field_i, descriptor, args, span_id, context);
+                        <$type_i>::record_span_external(&self.handlers.$field_i, descriptor, args, span_id, context);
                     } )*
                     else if is_enabled[$field_n] {
-                        <$type_n>::record_span_external(&mut self.handlers.$field_n, descriptor, args, span_id, context);
+                        <$type_n>::record_span_external(&self.handlers.$field_n, descriptor, args, span_id, context);
                     }
                 } else if num_enabled > 1 {
                     if is_enabled[$field_1] {
                         let context = context.clone();
-                        <$type_1>::record_span_external(&mut self.handlers.$field_1, descriptor, args, span_id, context);
+                        <$type_1>::record_span_external(&self.handlers.$field_1, descriptor, args, span_id, context);
                     }
                     $( if is_enabled[$field_i] {
                         let context = context.clone();
-                        <$type_i>::record_span_external(&mut self.handlers.$field_i, descriptor, args, span_id, context);
+                        <$type_i>::record_span_external(&self.handlers.$field_i, descriptor, args, span_id, context);
                     } )*
                     if is_enabled[$field_n] {
-                        <$type_n>::record_span_external(&mut self.handlers.$field_n, descriptor, args, span_id, context);
+                        <$type_n>::record_span_external(&self.handlers.$field_n, descriptor, args, span_id, context);
                     }
                 }
             }
 
             #[inline]
             fn link_span_external<Desc>(
-                &mut self,
+                &self,
                 descriptor: &Desc,
                 followed_span_id: SpanId,
                 follower_span_id: SpanId,
@@ -1956,9 +1452,9 @@ macro_rules! impl_variadic {
                 Desc: ExternalDescriptor,
             {
                 let is_enabled = [
-                    !self.disabled_spans[$field_1].contains(&follower_span_id),
-                    $( !self.disabled_spans[$field_i].contains(&follower_span_id), )*
-                    !self.disabled_spans[$field_n].contains(&follower_span_id),
+                    !self.entered_spans[$field_1].contains(&follower_span_id),
+                    $( !self.entered_spans[$field_i].contains(&follower_span_id), )*
+                    !self.entered_spans[$field_n].contains(&follower_span_id),
                 ];
 
                 #[expect(clippy::arithmetic_side_effects, reason = "never overflows")]
@@ -1970,25 +1466,25 @@ macro_rules! impl_variadic {
 
                 if num_enabled == 1 {
                     if is_enabled[$field_1] {
-                        <$type_1>::link_span_external(&mut self.handlers.$field_1, descriptor, followed_span_id, follower_span_id, context);
+                        <$type_1>::link_span_external(&self.handlers.$field_1, descriptor, followed_span_id, follower_span_id, context);
                     }
                     $( else if is_enabled[$field_i] {
-                        <$type_i>::link_span_external(&mut self.handlers.$field_i, descriptor, followed_span_id, follower_span_id, context);
+                        <$type_i>::link_span_external(&self.handlers.$field_i, descriptor, followed_span_id, follower_span_id, context);
                     } )*
                     else if is_enabled[$field_n] {
-                        <$type_n>::link_span_external(&mut self.handlers.$field_n, descriptor, followed_span_id, follower_span_id, context);
+                        <$type_n>::link_span_external(&self.handlers.$field_n, descriptor, followed_span_id, follower_span_id, context);
                     }
                 } else if num_enabled > 1 {
                     if is_enabled[$field_1] {
                         let context = context.clone();
-                        <$type_1>::link_span_external(&mut self.handlers.$field_1, descriptor, followed_span_id, follower_span_id, context);
+                        <$type_1>::link_span_external(&self.handlers.$field_1, descriptor, followed_span_id, follower_span_id, context);
                     }
                     $( if is_enabled[$field_i] {
                         let context = context.clone();
-                        <$type_i>::link_span_external(&mut self.handlers.$field_i, descriptor, followed_span_id, follower_span_id, context);
+                        <$type_i>::link_span_external(&self.handlers.$field_i, descriptor, followed_span_id, follower_span_id, context);
                     } )*
                     if is_enabled[$field_n] {
-                        <$type_n>::link_span_external(&mut self.handlers.$field_n, descriptor, followed_span_id, follower_span_id, context);
+                        <$type_n>::link_span_external(&self.handlers.$field_n, descriptor, followed_span_id, follower_span_id, context);
                     }
                 }
             }
@@ -2016,15 +1512,15 @@ impl_variadics! {
 #[cfg(test)]
 mod tests {
     use polog::{
-        BaseHandler, BorrowingHandler, Descriptor, Discard, Handler, Level, LevelFilter,
-        PollInstrument, SpanKind, log_descriptor_ref,
+        BaseHandler, Descriptor, Discard, Handler, Level, LevelFilter, PollInstrument,
+        log_descriptor_ref,
     };
     use polog_test_helpers::accept_all::AcceptAll;
     use polog_test_helpers::panic::catch_unwind_on_thread;
-    use polog_test_helpers::tracker::Tracker;
+    use polog_util_test_helpers::tracker::Tracker;
 
     use crate::filters::MaxLevel;
-    use crate::{BorrowingFanout2, BorrowingFanout4, Fanout1, Fanout2, Fanout3, Fanout4, Filter};
+    use crate::{Fanout1, Fanout2, Fanout3, Fanout4, Filter};
 
     const BASIC: &[&str] = &[
         "try_enable",

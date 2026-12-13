@@ -140,7 +140,7 @@ struct EnterFrame {
 
 impl<H> tracing_0_1::Subscriber for TracingBridge<H>
 where
-    H: Handler<()> + ExternalHandler<()>,
+    H: 'static + Handler<()> + ExternalHandler<()>,
 {
     #[inline]
     fn register_callsite(

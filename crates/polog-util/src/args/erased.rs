@@ -4,7 +4,7 @@
 //! concrete heterogeneous argument tuple while preserving the argument access
 //! and formatting traits required by `polog`.
 
-use core::fmt::{self, Debug, Display};
+use core::fmt::{self, Debug};
 
 use polog::{
     Arg, DebuggableMixedArgs, DebuggableMixedArgsBuilder, DynArg, DynDebuggableMixedArgs,
@@ -240,11 +240,9 @@ mod tests {
 
     use polog::{
         Arg, ContextArgs, DebuggableMixedArgs, DebuggableMixedArgsBuilder, DynDebuggableMixedArgs,
-        DynDisplayableMixedArgs, DynMixedArgs, DynMixedArgsBuilder, IntoSendable, MixedArgs,
-        MixedArgsBuilder, StaticTypeMetadata, TemporaryIntoSendable, TypeMetadata,
+        DynMixedArgs, DynMixedArgsBuilder, MixedArgs, MixedArgsBuilder, StaticTypeMetadata,
+        TypeMetadata,
     };
-    #[cfg(not(miri))]
-    use polog::{TemporaryToSendable, ToSendable};
 
     use crate::args::{TypeErasedArcContextArgs, TypeErasedArgs};
 

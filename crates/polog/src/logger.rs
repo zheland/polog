@@ -68,7 +68,7 @@ impl Logger {
     #[must_use]
     pub fn new<H>(handler: H) -> Self
     where
-        H: Handler<()>,
+        H: 'static + Send + Sync + Handler<()>,
     {
         // `Shared<H>` here is sized.
         // The coercion to `Shared<dyn Handler>` happens through `Box`'s
@@ -217,7 +217,7 @@ impl Logger {
     pub fn flush_and_panic(&mut self, descriptor: &'static Descriptor) -> ! {
         // Ensure buffered fatal logs are written.
         self.shared.handler.flush_on_panic();
-        self.shared.handler.panic(descriptor, self.span.id);
+        self.shared.handler.panic(descriptor, self.span.id)
     }
 
     /// Panics if `descriptor` denotes a critical event.

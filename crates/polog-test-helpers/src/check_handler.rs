@@ -5,7 +5,7 @@ use polog::{
 #[inline]
 pub fn check_basic_handler_fns<H>(handler: H)
 where
-    H: Handler<()>,
+    H: 'static + Send + Sync + Handler<()>,
 {
     const PANIC_DESC: &Descriptor = log_descriptor_ref!(Level::Fatal, "Message");
 

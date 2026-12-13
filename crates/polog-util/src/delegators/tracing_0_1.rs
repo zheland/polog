@@ -5,10 +5,7 @@ use alloc::sync::Arc;
 use std::sync::OnceLock;
 
 use dashmap::DashMap;
-use polog::{
-    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DisplayableMixedArgs, Handler,
-    Handler, LogArgs, SharedHandler, SpanId, SpanIdGenerator, SpanKind, StaticLogArgs,
-};
+use polog::{BaseHandler, ContextArgs, Descriptor, Handler, SpanId, SpanIdGenerator};
 use tracing_0_1::Span;
 #[cfg(feature = "tracing-0-1-semver-unstable")]
 use tracing_0_1::Value;
@@ -147,14 +144,12 @@ impl ViaTracing {
     // from it must go to that dispatch regardless of any outer
     // `with_default` the caller may have set up.
     #[inline]
-    fn log_impl<'a, Args>(
+    fn log_impl(
         &mut self,
         descriptor: &'static Descriptor,
-        args: &Args,
+        args: &(dyn '_ + polog::DynLogArgs<'_>),
         span_id: Option<SpanId>,
-    ) where
-        Args: DisplayableMixedArgs<'a>,
-    {
+    ) {
         let data = self.static_data_for(descriptor);
 
         // Resolve the parent `Id` *before* taking the values, so the
@@ -172,15 +167,13 @@ impl ViaTracing {
     }
 
     #[inline]
-    fn enter_span_impl<'a, Args>(
+    fn enter_span_impl(
         &mut self,
         descriptor: &'static Descriptor,
-        args: &Args,
+        args: &(dyn '_ + polog::DynLogArgs<'_>),
         parent_span_id: Option<SpanId>,
         span_id: SpanId,
-    ) where
-        Args: DisplayableMixedArgs<'a>,
-    {
+    ) {
         dispatcher::with_default(&self.dispatch, || {
             let parent_id = parent_span_id
                 .and_then(|pid| self.spans.get(&pid).and_then(|s| s.value().span.id()));
@@ -218,15 +211,10 @@ impl ViaTracing {
 
 impl BaseHandler for ViaTracing {
     #[inline]
-    fn span_id_generator(&self) -> SpanId {
-        SPAN_ID_GENERATOR.generate()
-    }
+    fn flush_blocking(&self) {}
 
     #[inline]
-    fn flush_blocking(&mut self) {}
-
-    #[inline]
-    fn flush_on_panic(&mut self) {}
+    fn flush_on_panic(&self) {}
 }
 
 impl<Context> Handler<Context> for ViaTracing
@@ -234,13 +222,35 @@ where
     Context: ContextArgs,
 {
     #[inline]
-    fn exit_span(
-        &mut self,
-        _descriptor: &'static Descriptor,
-        span_id: SpanId,
-        _kind: SpanKind,
+    fn is_enabled(&self, descriptor: &'static Descriptor, context: &Context) -> bool {
+        self.is_enabled(descriptor)
+    }
+
+    #[inline]
+    fn log(
+        &self,
+        descriptor: &'static Descriptor,
+        args: &mut (dyn '_ + polog::DynLogArgs<'_>),
+        span_id: Option<SpanId>,
         _context: Context,
     ) {
+        self.log_impl(descriptor, &args, span_id);
+    }
+
+    #[inline]
+    fn enter_span(
+        &self,
+        descriptor: &'static Descriptor,
+        args: &mut (dyn '_ + polog::DynLogArgs<'_>),
+        parent_span_id: Option<SpanId>,
+        span_id: SpanId,
+        _context: Context,
+    ) {
+        self.enter_span_impl(descriptor, &args, parent_span_id, span_id);
+    }
+
+    #[inline]
+    fn exit_span(&self, _descriptor: &'static Descriptor, span_id: SpanId, _context: Context) {
         let Some((_, mut span)) = self.spans.remove(&span_id) else {
             return;
         };
@@ -258,7 +268,7 @@ where
     // The delegator deliberately drops these.
     #[inline]
     fn enter_poll_span(
-        &mut self,
+        &self,
         _descriptor: &'static Descriptor,
         span_id: SpanId,
         _context: Context,
@@ -276,7 +286,7 @@ where
 
     #[inline]
     fn pending_poll_span(
-        &mut self,
+        &self,
         _descriptor: &'static Descriptor,
         span_id: SpanId,
         _context: Context,
@@ -291,7 +301,7 @@ where
 
     #[inline]
     fn ready_poll_span(
-        &mut self,
+        &self,
         _descriptor: &'static Descriptor,
         span_id: SpanId,
         _context: Context,
@@ -304,113 +314,6 @@ where
         });
     }
 }
-
-impl<Context> Handler<Context> for ViaTracing
-where
-    Context: ContextArgs,
-{
-    type EnrichedContext = Context;
-
-    #[inline]
-    fn try_enable(
-        &self,
-        descriptor: &'static Descriptor,
-        context: Context,
-    ) -> Option<Self::EnrichedContext> {
-        self.is_enabled(descriptor).then_some(context)
-    }
-
-    #[inline]
-    fn log<'a, Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        span_id: Option<SpanId>,
-        _context: Context,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        self.log_impl(descriptor, &args, span_id);
-    }
-
-    #[inline]
-    fn enter_span<'a, Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        _kind: SpanKind,
-        _context: Context,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        self.enter_span_impl(descriptor, &args, parent_span_id, span_id);
-    }
-
-    #[inline]
-    fn log_static<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        span_id: Option<SpanId>,
-        _context: Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        self.log_impl(descriptor, &args, span_id);
-    }
-
-    #[inline]
-    fn enter_span_static<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        _span_kind: SpanKind,
-        _context: Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        self.enter_span_impl(descriptor, &args, parent_span_id, span_id);
-    }
-}
-
-impl<Context> BorrowingHandler<Context> for ViaTracing
-where
-    Context: ContextArgs,
-{
-    #[inline]
-    fn log_borrowed<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: &Args,
-        span_id: Option<SpanId>,
-        _context: &Context,
-    ) where
-        Args: StaticLogArgs,
-    {
-        self.log_impl(descriptor, args, span_id);
-    }
-
-    #[inline]
-    fn enter_span_borrowed<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: &Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        _kind: SpanKind,
-        _context: &Context,
-    ) where
-        Args: StaticLogArgs,
-    {
-        self.enter_span_impl(descriptor, args, parent_span_id, span_id);
-    }
-}
-
-impl<Context> SharedHandler<Context> for ViaTracing where Context: ContextArgs {}
 
 #[derive(Copy, Clone, Debug)]
 struct LeakedData {
@@ -458,14 +361,11 @@ impl LeakedData {
 ///
 /// The key-values carried by `args` are attached to the resulting event/span.
 #[inline]
-fn with_values<'a, Args, R>(
+fn with_values<Args, R>(
     metadata: &'static Metadata<'static>,
-    args: &Args,
+    args: &(dyn '_ + polog::DynLogArgs<'_>),
     cb: impl FnOnce(&ValueSet<'_>) -> R,
-) -> R
-where
-    Args: DisplayableMixedArgs<'a>,
-{
+) -> R {
     let num_args = metadata.fields().len();
     let arg_len = args.num_args().min(num_args);
 
@@ -648,7 +548,7 @@ mod tests {
     use core::{fmt, mem};
 
     use parking_lot::Mutex;
-    use polog::{Logger, LoggerExt, PollInstrument};
+    use polog::{Logger, PollInstrument};
     use tracing_core_0_1 as tracing_core;
 
     use crate::Enricher;
@@ -788,25 +688,23 @@ mod tests {
 
         test_log_basic(tracker.clone(), &tracker, 1);
         test_log_basic(Arc::clone(&enricher), &tracker, 3);
-        test_log_static(&tracker, &tracker, 5);
-        test_log_static(&enricher, &tracker, 7);
-        test_log_borrowed(&tracker, &tracker, 9);
-        test_log_borrowed(&enricher, &tracker, 11);
-        test_log_async(tracker.clone(), &tracker, 13).await;
-        test_log_async(Arc::clone(&enricher), &tracker, 14).await;
-        test_log_reuse_span_id(tracker.clone(), &tracker, 15, 11);
-        test_log_reuse_span_id(Arc::clone(&enricher), &tracker, 17, 12);
-        test_record(tracker.clone(), &tracker, 19);
-        test_record(Arc::clone(&enricher), &tracker, 20);
-        test_record_follows_from(tracker.clone(), &tracker, 21);
-        test_record_follows_from(Arc::clone(&enricher), &tracker, 23);
+        test_log_fanout(&tracker, &tracker, 5);
+        test_log_fanout(&enricher, &tracker, 7);
+        test_log_async(tracker.clone(), &tracker, 9).await;
+        test_log_async(Arc::clone(&enricher), &tracker, 10).await;
+        test_log_reuse_span_id(tracker.clone(), &tracker, 11, 7);
+        test_log_reuse_span_id(Arc::clone(&enricher), &tracker, 13, 8);
+        test_record(tracker.clone(), &tracker, 15);
+        test_record(Arc::clone(&enricher), &tracker, 16);
+        test_record_follows_from(tracker.clone(), &tracker, 17);
+        test_record_follows_from(Arc::clone(&enricher), &tracker, 19);
     }
 
     fn test_log_basic<S>(dispatch: S, tracker: &Tracker, span_id_offset: u64)
     where
         S: 'static + Send + Sync + Clone + tracing_0_1::Subscriber,
     {
-        let mut logger = ViaTracing::new(tracing_core::Dispatch::new(dispatch));
+        let mut logger = Logger::new(ViaTracing::new(tracing_core::Dispatch::new(dispatch)));
         drop(tracker.take_events()); // Drop multiple `RegisterCallsite` messages.
 
         // Test: `Handler::log` with no args.
@@ -901,14 +799,14 @@ mod tests {
     }
 
     #[cfg(feature = "fanout")]
-    fn test_log_static<S>(dispatch: &S, tracker: &Tracker, span_id_offset: u64)
+    fn test_log_fanout<S>(dispatch: &S, tracker: &Tracker, span_id_offset: u64)
     where
         S: 'static + Send + Sync + Clone + tracing_0_1::Subscriber,
     {
         use crate::Fanout2;
 
-        let logger = || ViaTracing::new(tracing_core::Dispatch::new(dispatch.clone()));
-        let mut logger = Fanout2::new((logger(), logger()));
+        let handler = || ViaTracing::new(tracing_core::Dispatch::new(dispatch.clone()));
+        let mut logger = Logger::new(Fanout2::new((handler(), handler())));
         drop(tracker.take_events()); // Drop multiple `RegisterCallsite` messages.
 
         // Test: `Handler::log_static`.
@@ -968,81 +866,7 @@ mod tests {
     }
 
     #[cfg(not(feature = "fanout"))]
-    fn test_log_static<S>(_dispatch: S, _tracker: &Tracker, _span_id_offset: u64)
-    where
-        S: 'static + Send + Sync + Clone + tracing_0_1::Subscriber,
-    {
-    }
-
-    #[cfg(feature = "fanout")]
-    fn test_log_borrowed<S>(dispatch: &S, tracker: &Tracker, span_id_offset: u64)
-    where
-        S: 'static + Send + Sync + Clone + tracing_0_1::Subscriber,
-    {
-        use crate::BorrowingFanout2;
-
-        let logger = || ViaTracing::new(tracing_core::Dispatch::new(dispatch.clone()));
-        let mut logger = BorrowingFanout2::new((logger(), logger()));
-        drop(tracker.take_events()); // Drop multiple `RegisterCallsite` messages.
-
-        // Test: `Handler::log_borrowed`.
-        polog::info!(&mut logger, "Message");
-        assert_eq!(
-            tracker.take_events(),
-            [
-                Event::RegisterCallsite("Message"),
-                Event::RegisterCallsite("Message"),
-                Event::Enabled("Message"),
-                Event::RegisterCallsite("Message"),
-                Event::RegisterCallsite("Message"),
-                Event::Enabled("Message"),
-                Event::Event {
-                    parent: None,
-                    name: "Message",
-                    fields: vec![]
-                },
-                Event::Event {
-                    parent: None,
-                    name: "Message",
-                    fields: vec![]
-                },
-            ]
-        );
-
-        // Test: `BaseHandler::generate_span_id` and
-        // `Handler::enter_span_borrowed`.
-        let span = polog::info_span!(&mut logger, "Span");
-        assert_eq!(
-            tracker.take_events(),
-            [
-                Event::RegisterCallsite("Span"),
-                Event::RegisterCallsite("Span"),
-                Event::Enabled("Span"),
-                Event::RegisterCallsite("Span"),
-                Event::RegisterCallsite("Span"),
-                Event::Enabled("Span"),
-                Event::NewSpan(span_id_offset, "Span"),
-                Event::EnterSpan(span_id_offset),
-                Event::NewSpan(span_id_offset + 1, "Span"),
-                Event::EnterSpan(span_id_offset + 1),
-            ]
-        );
-
-        // Test: `DynHandler::exit_span`.
-        drop(span);
-        assert_eq!(
-            tracker.take_events(),
-            [
-                Event::ExitSpan(span_id_offset),
-                Event::CloseSpan(span_id_offset),
-                Event::ExitSpan(span_id_offset + 1),
-                Event::CloseSpan(span_id_offset + 1)
-            ]
-        );
-    }
-
-    #[cfg(not(feature = "fanout"))]
-    fn test_log_borrowed<S>(_dispatch: S, _tracker: &Tracker, _span_id_offset: u64)
+    fn test_log_fanout<S>(_dispatch: S, _tracker: &Tracker, _span_id_offset: u64)
     where
         S: 'static + Send + Sync + Clone + tracing_0_1::Subscriber,
     {
@@ -1053,10 +877,10 @@ mod tests {
     where
         S: 'static + Send + Sync + Clone + tracing_0_1::Subscriber,
     {
-        let mut logger = ViaTracing::new(tracing_core::Dispatch::new(dispatch));
+        let mut logger = Logger::new(ViaTracing::new(tracing_core::Dispatch::new(dispatch)));
         drop(tracker.take_events()); // Drop multiple `RegisterCallsite` messages.
 
-        let deferred = polog::deferred_info_span!(&mut logger, "Polled");
+        let deferred = polog::info_span!(&mut logger, "Polled");
         let task = tokio::task::spawn(example_async_fn.poll_instrument(deferred));
         task.await.unwrap();
 
@@ -1095,10 +919,7 @@ mod tests {
         );
     }
 
-    async fn example_async_fn<L>(mut logger: L)
-    where
-        L: Logger,
-    {
+    async fn example_async_fn(mut logger: Logger) {
         polog::info!(&mut logger, "Some warn!"; 3 * 4);
         tokio::task::yield_now().await;
         polog::info!(&mut logger, "Another warn!"; 4 * 5);
@@ -1108,7 +929,7 @@ mod tests {
     where
         S: 'static + Send + Sync + Clone + tracing_0_1::Subscriber,
     {
-        let mut logger = ViaTracing::new(tracing_core::Dispatch::new(dispatch));
+        let mut logger = Logger::new(ViaTracing::new(tracing_core::Dispatch::new(dispatch)));
         drop(tracker.take_events()); // Drop multiple `RegisterCallsite` messages.
 
         let next_span_id = SPAN_ID_GENERATOR.as_inner().load(atomic::Ordering::Relaxed);

@@ -87,7 +87,7 @@ where
     ///
     /// [`is_enabled_external`]: BaseExternalHandler::is_enabled_external
     fn log_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         span_id: Option<SpanId>,
@@ -118,7 +118,7 @@ where
     /// [`is_enabled_external`]: BaseExternalHandler::is_enabled_external
     /// [`enter_span_external`]: Self::enter_span_external
     fn new_span_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         parent_span_id: Option<SpanId>,
@@ -193,7 +193,7 @@ where
     /// [`SpanKind::Detached`]: polog::SpanKind::Detached
     /// [`BaseHandler::generate_span_id`]: polog::BaseHandler::generate_span_id
     fn enter_span_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         parent_span_id: Option<SpanId>,
@@ -211,7 +211,7 @@ where
     ///
     /// Because the span has already been created, this call is not a filter
     /// point.
-    fn exit_span_external<Desc>(&mut self, descriptor: &Desc, span_id: SpanId, context: Context)
+    fn exit_span_external<Desc>(&self, descriptor: &Desc, span_id: SpanId, context: Context)
     where
         Desc: ExternalDescriptor;
 
@@ -224,7 +224,7 @@ where
     /// object is being destroyed and will not be entered or exited again.
     ///
     /// Because the span is being destroyed, this call is not a filter point.
-    fn close_span_external<Desc>(&mut self, descriptor: &Desc, span_id: SpanId, context: Context)
+    fn close_span_external<Desc>(&self, descriptor: &Desc, span_id: SpanId, context: Context)
     where
         Desc: ExternalDescriptor;
 
@@ -257,7 +257,7 @@ where
     /// [`new_span_external`]: Self::new_span_external
     /// [`is_enabled_external`]: BaseExternalHandler::is_enabled_external
     fn record_span_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         span_id: SpanId,
@@ -286,7 +286,7 @@ where
     ///
     /// [`record_span_external`]: Self::record_span_external
     fn link_span_external<Desc>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         followed_span_id: SpanId,
         follower_span_id: SpanId,
@@ -334,7 +334,7 @@ macro_rules! propagate_external_handler_impl {
         {
             #[inline]
             fn log_external<Desc, Args>(
-                &mut $self,
+                &$self,
                 descriptor: &Desc,
                 args: &Args,
                 span_id: Option<SpanId>,
@@ -348,7 +348,7 @@ macro_rules! propagate_external_handler_impl {
 
             #[inline]
             fn new_span_external<Desc, Args>(
-                &mut $self,
+                &$self,
                 descriptor: &Desc,
                 args: &Args,
                 parent_span_id: Option<SpanId>,
@@ -370,7 +370,7 @@ macro_rules! propagate_external_handler_impl {
 
             #[inline]
             fn enter_span_external<Desc, Args>(
-                &mut $self,
+                &$self,
                 descriptor: &Desc,
                 args: &Args,
                 parent_span_id: Option<SpanId>,
@@ -392,7 +392,7 @@ macro_rules! propagate_external_handler_impl {
 
             #[inline]
             fn exit_span_external<Desc>(
-                &mut $self,
+                &$self,
                 descriptor: &Desc,
                 span_id: SpanId,
                 context: Context,
@@ -404,7 +404,7 @@ macro_rules! propagate_external_handler_impl {
 
             #[inline]
             fn close_span_external<Desc>(
-                &mut $self,
+                &$self,
                 descriptor: &Desc,
                 span_id: SpanId,
                 context: Context,
@@ -416,7 +416,7 @@ macro_rules! propagate_external_handler_impl {
 
             #[inline]
             fn record_span_external<Desc, Args>(
-                &mut $self,
+                &$self,
                 descriptor: &Desc,
                 args: &Args,
                 span_id: SpanId,
@@ -430,7 +430,7 @@ macro_rules! propagate_external_handler_impl {
 
             #[inline]
             fn link_span_external<Desc>(
-                &mut $self,
+                &$self,
                 descriptor: &Desc,
                 followed_span_id: SpanId,
                 follower_span_id: SpanId,
@@ -486,7 +486,7 @@ where
 {
     #[inline]
     fn log_external<Desc, Args>(
-        &mut self,
+        &self,
         _descriptor: &Desc,
         _args: &Args,
         _span_id: Option<SpanId>,
@@ -499,7 +499,7 @@ where
 
     #[inline]
     fn new_span_external<Desc, Args>(
-        &mut self,
+        &self,
         _descriptor: &Desc,
         _args: &Args,
         _parent_span_id: Option<SpanId>,
@@ -513,7 +513,7 @@ where
 
     #[inline]
     fn enter_span_external<Desc, Args>(
-        &mut self,
+        &self,
         _descriptor: &Desc,
         _args: &Args,
         _parent_span_id: Option<SpanId>,
@@ -526,14 +526,14 @@ where
     }
 
     #[inline]
-    fn exit_span_external<Desc>(&mut self, _descriptor: &Desc, _span_id: SpanId, _context: Context)
+    fn exit_span_external<Desc>(&self, _descriptor: &Desc, _span_id: SpanId, _context: Context)
     where
         Desc: ExternalDescriptor,
     {
     }
 
     #[inline]
-    fn close_span_external<Desc>(&mut self, _descriptor: &Desc, _span_id: SpanId, _context: Context)
+    fn close_span_external<Desc>(&self, _descriptor: &Desc, _span_id: SpanId, _context: Context)
     where
         Desc: ExternalDescriptor,
     {
@@ -541,7 +541,7 @@ where
 
     #[inline]
     fn record_span_external<Desc, Args>(
-        &mut self,
+        &self,
         _descriptor: &Desc,
         _args: &Args,
         _span_id: SpanId,
@@ -554,7 +554,7 @@ where
 
     #[inline]
     fn link_span_external<Desc>(
-        &mut self,
+        &self,
         _descriptor: &Desc,
         _followed_span_id: SpanId,
         _follower_span_id: SpanId,
@@ -628,7 +628,7 @@ mod either_1_impls {
     {
         #[inline]
         fn log_external<Desc, Args>(
-            &mut self,
+            &self,
             descriptor: &Desc,
             args: &Args,
             span_id: Option<SpanId>,
@@ -649,7 +649,7 @@ mod either_1_impls {
 
         #[inline]
         fn new_span_external<Desc, Args>(
-            &mut self,
+            &self,
             descriptor: &Desc,
             args: &Args,
             parent_span_id: Option<SpanId>,
@@ -685,7 +685,7 @@ mod either_1_impls {
 
         #[inline]
         fn enter_span_external<Desc, Args>(
-            &mut self,
+            &self,
             descriptor: &Desc,
             args: &Args,
             parent_span_id: Option<SpanId>,
@@ -720,7 +720,7 @@ mod either_1_impls {
         }
 
         #[inline]
-        fn exit_span_external<Desc>(&mut self, descriptor: &Desc, span_id: SpanId, context: Context)
+        fn exit_span_external<Desc>(&self, descriptor: &Desc, span_id: SpanId, context: Context)
         where
             Desc: ExternalDescriptor,
         {
@@ -735,12 +735,8 @@ mod either_1_impls {
         }
 
         #[inline]
-        fn close_span_external<Desc>(
-            &mut self,
-            descriptor: &Desc,
-            span_id: SpanId,
-            context: Context,
-        ) where
+        fn close_span_external<Desc>(&self, descriptor: &Desc, span_id: SpanId, context: Context)
+        where
             Desc: ExternalDescriptor,
         {
             match self {
@@ -755,7 +751,7 @@ mod either_1_impls {
 
         #[inline]
         fn record_span_external<Desc, Args>(
-            &mut self,
+            &self,
             descriptor: &Desc,
             args: &Args,
             span_id: SpanId,
@@ -777,7 +773,7 @@ mod either_1_impls {
         #[expect(clippy::similar_names, reason = "better than alternatives")]
         #[inline]
         fn link_span_external<Desc>(
-            &mut self,
+            &self,
             descriptor: &Desc,
             followed_span_id: SpanId,
             follower_span_id: SpanId,
