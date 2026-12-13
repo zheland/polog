@@ -1,12 +1,12 @@
 use polog::{
-    Arg, BorrowingHandler, Descriptor, DynHandler, Handler, Level, SharedHandler, SpanKind,
+    Arg, BorrowingHandler, Descriptor, Handler, Handler, Level, SharedHandler, SpanKind,
     log_descriptor_ref,
 };
 
 #[inline]
 pub fn check_basic_dyn_handler_fns<H>(handler: &mut H)
 where
-    H: DynHandler<()>,
+    H: Handler<()>,
 {
     const PANIC_DESC: &Descriptor = log_descriptor_ref!(Level::Fatal, "Message");
 

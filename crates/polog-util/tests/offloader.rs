@@ -9,7 +9,7 @@ use std::time::Instant;
 use std::{format, vec};
 
 use polog::{
-    BaseHandler, Descriptor, DynHandler, Handler, Level, LevelFilter, Logger, SpanIdGenerator,
+    BaseHandler, Descriptor, Handler, Handler, Level, LevelFilter, Logger, SpanIdGenerator,
     SpanKind, log_descriptor_ref,
 };
 use polog_test_helpers::check_external_handler::check_external_handler_fns;

@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 
 use dashmap::DashMap;
 use polog::{
-    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DisplayableMixedArgs, DynHandler,
+    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DisplayableMixedArgs, Handler,
     Handler, LogArgs, SharedHandler, SpanId, SpanIdGenerator, SpanKind, StaticLogArgs,
 };
 use tracing_0_1::Span;
@@ -229,7 +229,7 @@ impl BaseHandler for ViaTracing {
     fn flush_on_panic(&mut self) {}
 }
 
-impl<Context> DynHandler<Context> for ViaTracing
+impl<Context> Handler<Context> for ViaTracing
 where
     Context: ContextArgs,
 {

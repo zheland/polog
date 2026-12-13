@@ -15,7 +15,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use parking_lot::RwLock;
 use polog::{
-    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DisplayableMixedArgs, DynHandler,
+    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DisplayableMixedArgs, Handler,
     Handler, Level, LevelFilter, LogArgs, SpanId, SpanIdGenerator, SpanKind, StaticLogArgs,
 };
 use polog_util::{
@@ -498,7 +498,7 @@ where
     }
 }
 
-impl<F, Context> DynHandler<Context> for Pologger<F>
+impl<F, Context> Handler<Context> for Pologger<F>
 where
     F: Formatter,
     Context: ContextArgs,

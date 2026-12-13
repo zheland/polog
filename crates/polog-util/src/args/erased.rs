@@ -8,9 +8,9 @@ use core::fmt::{self, Debug, Display};
 
 use polog::{
     Arg, DebuggableMixedArgs, DebuggableMixedArgsBuilder, DisplayableMixedArgs,
-    DisplayableMixedArgsBuilder, DynArg, DynDebuggableMixedArgs, DynDisplayableMixedArgs,
-    DynMixedArgs, DynMixedArgsBuilder, IntoSendable, MixedArgs, MixedArgsBuilder,
-    StaticTypeMetadata, TemporaryIntoSendable, TemporaryToSendable, ToSendable, TypeMetadata,
+    DisplayableMixedArgsBuilder, DynDebuggableMixedArgs, DynDisplayableMixedArgs, DynMixedArgs,
+    DynMixedArgsBuilder, IntoSendable, MixedArgs, MixedArgsBuilder, StaticTypeMetadata,
+    TemporaryIntoSendable, TemporaryToSendable, ToSendable, TypeMetadata,
 };
 
 #[cfg(feature = "alloc")]
@@ -118,12 +118,12 @@ where
     type WithDynArg<V>
         = (Self, Arg<V>)
     where
-        V: DynArg<U>;
+        V: Arg<U>;
 
     #[inline]
     fn with_dyn_arg<V>(self, arg: V) -> Self::WithDynArg<V>
     where
-        V: DynArg<U>,
+        V: Arg<U>,
     {
         (self, Arg(arg))
     }

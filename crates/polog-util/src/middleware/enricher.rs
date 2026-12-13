@@ -1,7 +1,7 @@
 use core::fmt::Debug;
 
 use polog::{
-    BaseHandler, ContextArgs, Descriptor, DynHandler, Handler, LevelFilter, LogArgs, SharedHandler,
+    BaseHandler, ContextArgs, Descriptor, Handler, Handler, LevelFilter, LogArgs, SharedHandler,
     SpanId, SpanKind, StaticLogArgs,
 };
 
@@ -148,9 +148,9 @@ where
     }
 }
 
-impl<H, F, Context> DynHandler<Context> for Enricher<H, F>
+impl<H, F, Context> Handler<Context> for Enricher<H, F>
 where
-    H: DynHandler<Context::WithDebuggableArg<F::Output>>,
+    H: Handler<Context::WithDebuggableArg<F::Output>>,
     F: EnricherFn,
     F::Output: 'static + Debug,
     Context: ContextArgs,
@@ -682,7 +682,7 @@ mod tests {
         use alloc::sync::Arc;
         use core::sync::atomic::{self, AtomicUsize};
 
-        use polog::{DynHandler, Handler, SpanKind};
+        use polog::{Handler, Handler, SpanKind};
 
         const TRACE_DESC: &Descriptor = log_descriptor_ref!(Level::Trace, "Message");
 
@@ -702,9 +702,9 @@ mod tests {
         Handler::<()>::log(&mut logger, TRACE_DESC, (), None, context);
         Handler::<()>::log_static(&mut logger, TRACE_DESC, (), None, context);
         Handler::<()>::enter_span(&mut logger, TRACE_DESC, (), None, span_id, n, context);
-        DynHandler::exit_span(&mut logger, TRACE_DESC, span_id, n, ());
+        Handler::exit_span(&mut logger, TRACE_DESC, span_id, n, ());
         Handler::<()>::enter_span_static(&mut logger, TRACE_DESC, (), None, span_id, n, context);
-        DynHandler::exit_span(&mut logger, TRACE_DESC, span_id, n, ());
+        Handler::exit_span(&mut logger, TRACE_DESC, span_id, n, ());
         assert_eq!(
             tracker.take_details(),
             [

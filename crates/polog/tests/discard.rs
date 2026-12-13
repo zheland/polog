@@ -1,7 +1,7 @@
 #![expect(missing_docs, reason = "okay in tests")]
 #![allow(unused_crate_dependencies, reason = "okay in tests")]
 
-use polog::{BaseHandler, Descriptor, Discard, DynHandler, Level, SpanKind, log_descriptor_ref};
+use polog::{BaseHandler, Descriptor, Discard, Handler, Level, SpanKind, log_descriptor_ref};
 use polog_test_helpers::check_handler;
 
 #[test]

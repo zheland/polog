@@ -2,8 +2,8 @@
 
 use log_0_4 as log;
 use polog::{
-    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DisplayableMixedArgs, DynHandler,
-    Handler, LevelFilter, LogArgs, SharedHandler, SpanId, SpanIdGenerator, SpanKind, StaticLogArgs,
+    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DisplayableMixedArgs, Handler,
+    LevelFilter, LogArgs, SharedHandler, SpanId, SpanIdGenerator, SpanKind, StaticLogArgs,
 };
 
 use crate::conv::log_0_4::level_into_foreign_approx;
@@ -183,7 +183,7 @@ where
     }
 }
 
-impl<L, Context> DynHandler<Context> for ViaLog<L>
+impl<L, Context> Handler<Context> for ViaLog<L>
 where
     L: log::Log,
     Context: ContextArgs,

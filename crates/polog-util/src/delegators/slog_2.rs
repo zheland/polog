@@ -4,8 +4,8 @@ use core::fmt;
 use core::marker::PhantomData;
 
 use polog::{
-    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DisplayableMixedArgs, DynHandler,
-    Handler, LevelFilter, LogArgs, SharedHandler, SpanId, SpanIdGenerator, SpanKind, StaticLogArgs,
+    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DisplayableMixedArgs, Handler,
+    LevelFilter, LogArgs, SharedHandler, SpanId, SpanIdGenerator, SpanKind, StaticLogArgs,
 };
 use slog_2 as slog;
 
@@ -158,7 +158,7 @@ where
     fn flush_on_panic(&mut self) {}
 }
 
-impl<D, Context> DynHandler<Context> for ViaSlog<D>
+impl<D, Context> Handler<Context> for ViaSlog<D>
 where
     D: Send + Sync + slog::Drain<Ok = (), Err = !>,
     Context: ContextArgs,

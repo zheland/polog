@@ -2,7 +2,7 @@ use alloc::sync::Arc;
 
 use parking_lot::Mutex;
 use polog::{
-    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DynHandler, Handler, LevelFilter,
+    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, Handler, Handler, LevelFilter,
     LogArgs, SharedHandler, SpanId, SpanKind, StaticLogArgs,
 };
 
@@ -111,9 +111,9 @@ where
     }
 }
 
-impl<H, Context> DynHandler<Context> for Shared<H>
+impl<H, Context> Handler<Context> for Shared<H>
 where
-    H: DynHandler<Context>,
+    H: Handler<Context>,
     Context: ContextArgs,
 {
     #[inline]
@@ -438,7 +438,7 @@ where
 #[cfg(test)]
 mod tests {
     use polog::{
-        BaseHandler, BorrowingHandler, Descriptor, DynHandler, Handler, Level, LevelFilter,
+        BaseHandler, BorrowingHandler, Descriptor, Handler, Handler, Level, LevelFilter,
         SpanKind, log_descriptor_ref,
     };
     use polog_test_helpers::panic::catch_unwind_on_thread;

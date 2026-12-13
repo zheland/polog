@@ -18,8 +18,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use polog::{
-    BaseHandler, ContextArgs, Descriptor, DynHandler, Handler, Level, LevelFilter, LogArgs,
-    SharedHandler, SpanId, SpanIdGenerator, SpanKind, StaticLogArgs,
+    BaseHandler, ContextArgs, Descriptor, Handler, Level, LevelFilter, LogArgs, SharedHandler,
+    SpanId, SpanIdGenerator, SpanKind, StaticLogArgs,
 };
 
 use crate::args::{TypeErasedArcLogArgs, TypeErasedArgs};
@@ -1250,7 +1250,7 @@ where
     // defaults.
 }
 
-impl<Context, CustomEvent> DynHandler<Context> for OffloaderHandle<Context, CustomEvent>
+impl<Context, CustomEvent> Handler<Context> for OffloaderHandle<Context, CustomEvent>
 where
     Context: ContextArgs,
 {
@@ -1534,7 +1534,7 @@ where
     // defaults.
 }
 
-impl<Context, CustomEvent> DynHandler<Context> for &OffloaderHandle<Context, CustomEvent>
+impl<Context, CustomEvent> Handler<Context> for &OffloaderHandle<Context, CustomEvent>
 where
     Context: ContextArgs,
 {

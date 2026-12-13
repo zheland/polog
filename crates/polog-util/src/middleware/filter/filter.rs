@@ -1,6 +1,6 @@
 use polog::{
-    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DynHandler, Handler, LevelFilter,
-    LogArgs, SharedHandler, SpanId, SpanKind, StaticLogArgs,
+    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, Handler, LevelFilter, LogArgs,
+    SharedHandler, SpanId, SpanKind, StaticLogArgs,
 };
 
 use crate::{BaseExternalHandler, ExternalArgs, ExternalDescriptor, ExternalHandler};
@@ -150,9 +150,9 @@ where
     }
 }
 
-impl<H, F, Context> DynHandler<Context> for Filter<H, F>
+impl<H, F, Context> Handler<Context> for Filter<H, F>
 where
-    H: DynHandler<Context>,
+    H: Handler<Context>,
     F: FilterFn,
     Context: ContextArgs,
 {
@@ -515,8 +515,8 @@ where
 #[cfg(test)]
 mod tests {
     use polog::{
-        BaseHandler, BorrowingHandler, Descriptor, DynHandler, Handler, Level, LevelFilter,
-        SpanKind, log_descriptor_ref,
+        BaseHandler, BorrowingHandler, Descriptor, Handler, Level, LevelFilter, SpanKind,
+        log_descriptor_ref,
     };
     use polog_test_helpers::panic::catch_unwind_on_thread;
     use polog_test_helpers::tracker::Tracker;

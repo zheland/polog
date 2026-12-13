@@ -1,8 +1,8 @@
-use core::fmt::Debug;
+use core::fmt;
 
 use crate::{
-    DebuggableMixedArgsBuilder, Descriptor, DisplayableMixedArgs, DynDisplayableMixedArgs,
-    DynIntoSendableDisplayable, IntoSendable, SpanId, SpanKind, default_log_related_panic,
+    DebuggableMixedArgsBuilder, Descriptor, DynDisplayableMixedArgs, DynIntoSendableDisplayable,
+    SpanId, default_log_related_panic,
 };
 
 /// A heterogeneous tuple of log and span arguments that supports inspecting,
@@ -164,6 +164,21 @@ pub trait BaseHandler: 'static + Send + Sync {
     fn panic(&self, descriptor: &'static Descriptor, span_id: Option<SpanId>) -> ! {
         default_log_related_panic(descriptor, span_id);
     }
+
+    /// Formats a short, human-readable description of this handler.
+    ///
+    /// The default prints the concrete type name via
+    /// [`core::any::type_name`].
+    /// Handlers with meaningful internal state should override this method to
+    /// include that state.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the formatting failed.
+    #[inline]
+    fn debug_fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(core::any::type_name::<Self>())
+    }
 }
 
 /// A backend or middleware log handler.
@@ -173,7 +188,7 @@ pub trait BaseHandler: 'static + Send + Sync {
 /// Each implementation may filter, record, or transform events, and may
 /// optionally augment or inspect the accompanying context.
 ///
-/// Use `DynHandler` when a handler must be type-erased — for example, to store
+/// Use `Handler` when a handler must be type-erased — for example, to store
 /// a span whose concrete backend type cannot be named in the containing
 /// struct's type, while still emitting the span's exit event on drop. In every
 /// other situation, bound on [`Handler`] or [`SharedHandler`] instead.
@@ -182,8 +197,7 @@ pub trait BaseHandler: 'static + Send + Sync {
 ///
 /// `Context` is the incoming context type at the start of the handler chain.
 /// The blanket [`Logger`] impl exists only for `Handler<()>`: the ergonomic
-/// call-site API always starts from `()` and lets middleware enrich it through
-/// [`Handler::try_enable`].
+/// call-site API always starts from `()` and lets middleware enrich it.
 /// A handler with a non-empty `Context` cannot be used through [`Logger`] and
 /// must either be driven manually or wrapped by middleware that supplies that
 /// context starting from `()`.
@@ -192,21 +206,21 @@ pub trait BaseHandler: 'static + Send + Sync {
 ///
 /// # Object safety
 ///
-/// `DynHandler<Context>` is object-safe: it has no associated types, no
+/// `Handler<Context>` is object-safe: it has no associated types, no
 /// generic methods, and no `Self` in return position.
-/// This allows trait /// objects such as `Box<dyn DynHandler<()> + Send +
+/// This allows trait /// objects such as `Box<dyn Handler<()> + Send +
 /// Sync>` to be constructed /// and stored.
 ///
 /// [`enter_poll_span`]: Self::enter_poll_span
 /// [`pending_poll_span`]: Self::pending_poll_span
 /// [`ready_poll_span`]: Self::ready_poll_span
-/// [`try_enable`]: crate::Handler::try_enable
-/// [`Handler::try_enable`]: crate::Handler::try_enable
+/// [`is_enabled`]: crate::Handler::is_enabled
+/// [`Handler::is_enabled`]: crate::Handler::is_enabled
 /// [`log`]: crate::Handler::log
 /// [`enter_span`]: crate::Handler::enter_span
 /// [`Logger`]: crate::Logger
-/// [`Handler::try_enable`]: crate::Handler::try_enable
-pub trait DynHandler<Context>: BaseHandler
+/// [`Handler::is_enabled`]: crate::Handler::is_enabled
+pub trait Handler<Context>: BaseHandler
 where
     Context: ContextArgs,
 {
@@ -226,8 +240,8 @@ where
     /// Processes an event with the given structured arguments and enriched
     /// context.
     ///
-    /// This method is only called when [`Handler::try_enable`] has
-    /// returned `Some`.
+    /// This method is only called when [`Handler::is_enabled`] has
+    /// returned `true`.
     /// Implementations should not re‑check whether the event is enabled.
     fn log(
         &self,
@@ -239,13 +253,13 @@ where
 
     /// Begins a new execution span.
     ///
-    /// This method is only called when [`Handler::try_enable`] has
-    /// returned `Some`.
+    /// This method is only called when [`Handler::is_enabled`] has
+    /// returned `true`.
     /// Implementations should not re‑check whether the span is enabled.
     ///
     /// Spans model hierarchical regions of execution.
     /// The returned identifier should be supplied to subsequent calls to
-    /// [`log`] and [`DynHandler::exit_span`] so that events can be correlated.
+    /// [`log`] and [`Handler::exit_span`] so that events can be correlated.
     ///
     /// [`log`]: Self::log
     fn enter_span(
@@ -254,7 +268,6 @@ where
         args: &mut (dyn '_ + DynLogArgs<'_>),
         parent_span_id: Option<SpanId>,
         span_id: SpanId,
-        span_kind: SpanKind,
         context: Context,
     );
 
@@ -262,27 +275,19 @@ where
     ///
     /// After this call, `span_id` is no longer associated with an active span.
     ///
-    /// The span was already accepted by [`Handler::try_enable`] when
-    /// it was entered, so this method should not re‑check whether the span is
-    /// enabled.
+    /// The span was already accepted by [`Handler::is_enabled`] when it was
+    /// entered, so this method should not re‑check whether the span is enabled.
     ///
     /// `span_kind` is the same value that was passed to [`Handler::enter_span`]
     /// for this span.
-    fn exit_span(
-        &self,
-        descriptor: &'static Descriptor,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: Context,
-    );
+    fn exit_span(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context);
 
     /// Records that a poll of the future associated with `span_id` has begun.
     ///
     /// This is emitted by [`PollInstrumented`] before calling `Future::poll`.
     ///
-    /// The span was already accepted by [`Handler::try_enable`] when
-    /// it was entered, so this method should not re‑check whether the span is
-    /// enabled.
+    /// The span was already accepted by [`Handler::is_enabled`] when it was
+    /// entered, so this method should not re‑check whether the span is enabled.
     ///
     /// [`PollInstrumented`]: crate::PollInstrumented
     fn enter_poll_span(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context);
@@ -290,9 +295,8 @@ where
     /// Records that the future associated with `span_id` returned
     /// [`Poll::Pending`].
     ///
-    /// The span was already accepted by [`Handler::try_enable`] when
-    /// it was entered, so this method should not re‑check whether the span is
-    /// enabled.
+    /// The span was already accepted by [`Handler::is_enabled`] when it was
+    /// entered, so this method should not re‑check whether the span is enabled.
     ///
     /// [`Poll::Pending`]: core::task::Poll::Pending
     fn pending_poll_span(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context);
@@ -300,9 +304,8 @@ where
     /// Records that the future associated with `span_id` returned
     /// [`Poll::Ready`].
     ///
-    /// The span was already accepted by [`Handler::try_enable`] when
-    /// it was entered, so this method should not re‑check whether the span is
-    /// enabled.
+    /// The span was already accepted by [`Handler::is_enabled`] when it was
+    /// entered, so this method should not re‑check whether the span is enabled.
     ///
     /// [`Poll::Ready`]: core::task::Poll::Ready
     fn ready_poll_span(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context);
@@ -359,10 +362,10 @@ macro_rules! propagate_base_handler_impl {
 
 macro_rules! propagate_dyn_handler_impl {
     (
-        impl ( $($tt:tt)* ) DynHandler<$context:ty> for $ty:ty where ( $($bounds:tt)* ),
+        impl ( $($tt:tt)* ) Handler<$context:ty> for $ty:ty where ( $($bounds:tt)* ),
         impl ($via:ty) $self:tt => $expr:expr $(,)?
     ) => {
-        impl<$($tt)*> DynHandler<$context> for $ty
+        impl<$($tt)*> Handler<$context> for $ty
         where
             $($bounds)*
         {
@@ -372,7 +375,7 @@ macro_rules! propagate_dyn_handler_impl {
                 descriptor: &'static Descriptor,
                 context: &Context,
             ) -> bool {
-                <$via as DynHandler<Context>>::is_enabled(
+                <$via as Handler<Context>>::is_enabled(
                     &$expr,
                     descriptor,
                     context,
@@ -387,7 +390,7 @@ macro_rules! propagate_dyn_handler_impl {
                 span_id: Option<SpanId>,
                 context: Context,
             ) {
-                <$via as DynHandler<Context>>::log(
+                <$via as Handler<Context>>::log(
                     &$expr,
                     descriptor,
                     args,
@@ -403,16 +406,14 @@ macro_rules! propagate_dyn_handler_impl {
                 args: &mut (dyn '_ + DynLogArgs<'_>),
                 parent_span_id: Option<SpanId>,
                 span_id: SpanId,
-                span_kind: SpanKind,
                 context: Context,
             ) {
-                <$via as DynHandler<Context>>::enter_span(
+                <$via as Handler<Context>>::enter_span(
                     &$expr,
                     descriptor,
                     args,
                     parent_span_id,
                     span_id,
-                    span_kind,
                     context,
                 );
             }
@@ -422,14 +423,12 @@ macro_rules! propagate_dyn_handler_impl {
                 &$self,
                 descriptor: &'static Descriptor,
                 span_id: SpanId,
-                span_kind: SpanKind,
                 context: Context,
             ) {
-                <$via as DynHandler<Context>>::exit_span(
+                <$via as Handler<Context>>::exit_span(
                     &$expr,
                     descriptor,
                     span_id,
-                    span_kind,
                     context,
                 );
             }
@@ -442,7 +441,7 @@ macro_rules! propagate_dyn_handler_impl {
                 span_id: SpanId,
                 context: Context,
             ) {
-                <$via as DynHandler<Context>>::enter_poll_span(
+                <$via as Handler<Context>>::enter_poll_span(
                     &$expr,
                     descriptor,
                     span_id,
@@ -457,7 +456,7 @@ macro_rules! propagate_dyn_handler_impl {
                 span_id: SpanId,
                 context: Context,
             ) {
-                <$via as DynHandler<Context>>::pending_poll_span(
+                <$via as Handler<Context>>::pending_poll_span(
                     &$expr,
                     descriptor,
                     span_id,
@@ -472,7 +471,7 @@ macro_rules! propagate_dyn_handler_impl {
                 span_id: SpanId,
                 context: Context,
             ) {
-                <$via as DynHandler<Context>>::ready_poll_span(
+                <$via as Handler<Context>>::ready_poll_span(
                     &$expr,
                     descriptor,
                     span_id,
@@ -488,7 +487,7 @@ mod alloc_impls {
     use alloc::boxed::Box;
     use alloc::sync::Arc;
 
-    use crate::{BaseHandler, ContextArgs, Descriptor, DynHandler, DynLogArgs, SpanId, SpanKind};
+    use crate::{BaseHandler, ContextArgs, Descriptor, DynLogArgs, Handler, SpanId};
 
     propagate_base_handler_impl!(
         impl (H) BaseHandler for Box<H> where (H: ?Sized + BaseHandler),
@@ -496,9 +495,9 @@ mod alloc_impls {
     );
 
     propagate_dyn_handler_impl!(
-        impl (H, Context) DynHandler<Context> for Box<H>
+        impl (H, Context) Handler<Context> for Box<H>
         where (
-            H: ?Sized + DynHandler<Context>,
+            H: ?Sized + Handler<Context>,
             Context: ContextArgs,
         ),
         impl (H) self => **self
@@ -513,10 +512,10 @@ mod alloc_impls {
     );
 
     propagate_dyn_handler_impl!(
-        impl (H, Context) DynHandler<Context> for Arc<H>
+        impl (H, Context) Handler<Context> for Arc<H>
         where (
             H: ?Sized + Send + Sync,
-            H: DynHandler<Context>,
+            H: Handler<Context>,
             Context: ContextArgs,
         ),
         impl (H) self => &**self
@@ -553,7 +552,7 @@ mod tests {
     #[cfg(feature = "alloc")]
     #[test]
     fn test_handler_by_ref_alloc() {
-        use crate::{DynHandler, SpanKind};
+        use crate::{Handler, SpanKind};
 
         const DESC: &Descriptor = log_descriptor_ref!(Level::Info, "Descriptor");
 
@@ -586,13 +585,13 @@ mod tests {
         let span_id2 = BaseHandler::generate_span_id(&logger);
         assert_ne!(span_id1, span_id2);
 
-        assert_eq!(Handler::try_enable(&logger, DESC, ()), None);
+        assert_eq!(Handler::is_enabled(&logger, DESC, &()), false);
 
-        DynHandler::exit_span(&mut logger, DESC, span_id1, SpanKind::Nested, ());
+        Handler::exit_span(&mut logger, DESC, span_id1, ());
 
-        DynHandler::enter_poll_span(&mut logger, DESC, span_id2, ());
-        DynHandler::pending_poll_span(&mut logger, DESC, span_id2, ());
-        DynHandler::enter_poll_span(&mut logger, DESC, span_id2, ());
-        DynHandler::ready_poll_span(&mut logger, DESC, span_id2, ());
+        Handler::enter_poll_span(&mut logger, DESC, span_id2, ());
+        Handler::pending_poll_span(&mut logger, DESC, span_id2, ());
+        Handler::enter_poll_span(&mut logger, DESC, span_id2, ());
+        Handler::ready_poll_span(&mut logger, DESC, span_id2, ());
     }
 }

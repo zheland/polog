@@ -1,6 +1,6 @@
 use polog::{
-    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DynHandler, Handler, LogArgs,
-    SharedHandler, SpanId, SpanIdGenerator, SpanKind, StaticLogArgs,
+    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, Handler, LogArgs, SharedHandler,
+    SpanId, SpanIdGenerator, SpanKind, StaticLogArgs,
 };
 
 static SPAN_ID_GENERATOR: SpanIdGenerator = SpanIdGenerator::new();
@@ -48,7 +48,7 @@ impl BaseHandler for AcceptAll {
     fn flush_on_panic(&mut self) {}
 }
 
-impl<Context> DynHandler<Context> for AcceptAll
+impl<Context> Handler<Context> for AcceptAll
 where
     Context: ContextArgs,
 {
@@ -204,7 +204,7 @@ impl BaseHandler for &AcceptAll {
     fn flush_on_panic(&mut self) {}
 }
 
-impl<Context> DynHandler<Context> for &AcceptAll
+impl<Context> Handler<Context> for &AcceptAll
 where
     Context: ContextArgs,
 {

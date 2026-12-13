@@ -3,7 +3,7 @@
 
 use either_1::Either;
 use polog::{
-    BaseHandler, BorrowingHandler, Descriptor, Discard, DynHandler, Handler, Level, SpanKind,
+    BaseHandler, BorrowingHandler, Descriptor, Discard, Handler, Level, SpanKind,
     log_descriptor_ref,
 };
 use polog_test_helpers::check_handler;

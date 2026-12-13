@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::vec::Vec;
 
 use polog::{
-    ContextArgs, Descriptor, DisplayableMixedArgs, DynHandler, Handler, Level, LogArgs,
-    SharedHandler, SpanId, SpanIdGenerator, SpanKind, log_descriptor_ref,
+    ContextArgs, Descriptor, DisplayableMixedArgs, Handler, Level, LogArgs, SharedHandler, SpanId,
+    SpanIdGenerator, SpanKind, log_descriptor_ref,
 };
 use polog_test_helpers::panic::catch_unwind_on_thread;
 
@@ -83,7 +83,7 @@ impl polog::BaseHandler for PanicLogger {
 }
 
 #[expect(clippy::unimplemented, reason = "okay in tests")]
-impl<Context> DynHandler<Context> for PanicLogger
+impl<Context> Handler<Context> for PanicLogger
 where
     Context: ContextArgs,
 {

@@ -7,18 +7,41 @@ use alloc::sync::Arc;
 
 use crate::{DynDisplayableMixedArgs, DynMixedArgs, IntoSendable, MixedArgs, private};
 
+/// An `Option`-like slot holding a heterogeneous argument tuple.
+///
+/// The handler either formats the arguments in place (the slot stays
+/// populated) or takes them into a sendable, type-erased form via
+/// [`DynIntoSendableDisplayable`] (the slot becomes empty).
+/// Argument traits forward to the wrapped tuple.
+/// An empty slot exposes zero arguments.
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default, Debug)]
 pub struct ArgsSlot<T>(pub Option<T>);
 
+/// Object-safe conversion of a borrowed argument tuple into a
+/// `'static + Send + Sync` form for deferred (off-thread) formatting.
+///
+/// `'a` is the lifetime of the borrowed input tuple.
+/// Each method consumes the tuple via [`IntoSendable`], leaving the receiver
+/// empty and returning the erased form.
+/// Handlers that format the arguments in place never call these methods.
 pub trait DynIntoSendableDisplayable<'a>: private::Sealed {
+    /// Takes the tuple into a heap-allocated sendable form.
+    ///
+    /// Use when the converted tuple will be sent to a single destination, such
+    /// as an off-thread worker.
     #[cfg(feature = "alloc")]
     fn take_into_sendable_boxed_displayable(
         &mut self,
-    ) -> Option<Box<dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>>>;
+    ) -> ArgsSlot<Box<dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>>>;
 
+    /// Takes the tuple into an `Arc`-shared sendable form.
+    ///
+    /// Use when the converted tuple must reach multiple destinations, such as
+    /// fanout middleware.
     #[cfg(feature = "alloc")]
     fn take_into_sendable_arc_displayable(
         &mut self,
-    ) -> Option<Arc<dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>>>;
+    ) -> ArgsSlot<Arc<dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>>>;
 }
 
 impl<T> MixedArgs for ArgsSlot<T>
@@ -92,23 +115,23 @@ where
     #[inline]
     fn take_into_sendable_boxed_displayable(
         &mut self,
-    ) -> Option<Box<dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>>> {
-        self.0.take().map(
+    ) -> ArgsSlot<Box<dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>>> {
+        ArgsSlot(self.0.take().map(
             |value| -> Box<dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>> {
                 Box::new(value.into_sendable())
             },
-        )
+        ))
     }
 
     #[inline]
     fn take_into_sendable_arc_displayable(
         &mut self,
-    ) -> Option<Arc<dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>>> {
-        self.0.take().map(
+    ) -> ArgsSlot<Arc<dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>>> {
+        ArgsSlot(self.0.take().map(
             |value| -> Arc<dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>> {
                 Arc::new(value.into_sendable())
             },
-        )
+        ))
     }
 }
 

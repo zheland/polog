@@ -144,48 +144,6 @@ pub trait DynDisplayableMixedArgs<'a>: DynMixedArgs<dyn 'a + Display> {
     ) -> Option<Result<(), fmt::Error>>;
 }
 
-/// Monomorphised formatting of the `n`-th leaf via [`Display`].
-///
-/// This is the synchronous, statically dispatched counterpart of
-/// [`DynDisplayableMixedArgs`]. No trait object is created.
-/// The compiler inlines the concrete [`Display`] implementation for the leaf at
-/// the known index.
-pub trait DisplayableMixedArgs<'a>: DynDisplayableMixedArgs<'a> {
-    /// Formats the `index`-th leaf into `writer` via [`Display`].
-    ///
-    /// Returns:
-    /// - `Some(Ok(()))` if formatting succeeded.
-    /// - `Some(Err(fmt::Error))` if the underlying [`Display`] implementation
-    ///   failed.
-    /// - `None` if `index` is out of bounds.
-    fn display_fmt_nth<W>(&self, writer: &mut W, index: usize) -> Option<Result<(), fmt::Error>>
-    where
-        Self: Sized,
-        W: fmt::Write;
-}
-
-/// Builder for [`DisplayableMixedArgs`] tuples.
-///
-/// Appends values that implement [`Display`] and keeps both the type-erased and
-/// monomorphised formatting paths available.
-pub trait DisplayableMixedArgsBuilder<'a>:
-    DynMixedArgsBuilder<dyn 'a + Display> + DisplayableMixedArgs<'a>
-{
-    /// The type obtained by appending one more [`Arg<T>`] leaf to `Self`.
-    ///
-    /// The nesting behavior matches [`MixedArgsBuilder::WithArg`].
-    type WithDisplayableArg<T>: DisplayableMixedArgsBuilder<'a>
-    where
-        T: 'a + Display;
-
-    /// Consumes `self` and appends `arg` wrapped in [`Arg`].
-    ///
-    /// The nesting behavior matches [`MixedArgsBuilder::with_arg`].
-    fn with_displayable_arg<T>(self, arg: T) -> Self::WithDisplayableArg<T>
-    where
-        T: 'a + Display;
-}
-
 /// Type-erased formatting of the `n`-th leaf via [`Debug`].
 ///
 /// This trait is implemented for tuples whose leaves can be viewed as
@@ -256,16 +214,25 @@ pub trait DebuggableMixedArgsBuilder<'a>:
 /// makes the boundary between a leaf value and a nested sub-tuple explicit.
 ///
 /// `Arg<T>` implements the relevant argument traits (for example
-/// [`MixedArgsBuilder`], [`DynMixedArgsBuilder`],
-/// [`DisplayableMixedArgsBuilder`], and [`DebuggableMixedArgsBuilder`]) so that
-/// a nested tuple like `(Arg(A), (Arg(B), ((),), Arg(C)))` behaves as a flat
-/// list of three arguments.
+/// [`MixedArgsBuilder`], [`DynMixedArgsBuilder`], and
+/// [`DebuggableMixedArgsBuilder`]) so that a nested tuple like `(Arg(A),
+/// (Arg(B), ((),), Arg(C)))` behaves as a flat list of three arguments.
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default)]
 #[repr(transparent)]
 pub struct Arg<T>(
     /// The wrapped value.
     pub T,
 );
+
+/// Enables a leaf value (inside [`Arg`]) to be viewed as `&T`, where `T` is
+/// typically a trait object such as `dyn Display`.
+pub trait DynArg<T>
+where
+    T: ?Sized,
+{
+    /// Returns `self` as `&T`.
+    fn as_dyn(&self) -> &T;
+}
 
 /// Metadata for a leaf argument's concrete type.
 ///
@@ -295,16 +262,6 @@ pub struct StaticTypeMetadata {
     pub size: usize,
     /// The alignment of the type in bytes.
     pub align: usize,
-}
-
-/// Enables a leaf value (inside [`Arg`]) to be viewed as `&T` or `&mut T`,
-/// where `T` is typically a trait object such as `dyn Display`.
-pub trait DynArg<T>
-where
-    T: ?Sized,
-{
-    /// Returns `self` as `&T`.
-    fn as_dyn(&self) -> &T;
 }
 
 impl MixedArgs for () {
@@ -382,33 +339,6 @@ impl DynDisplayableMixedArgs<'_> for () {
         _index: usize,
     ) -> Option<Result<(), fmt::Error>> {
         None
-    }
-}
-
-impl DisplayableMixedArgs<'_> for () {
-    #[inline]
-    fn display_fmt_nth<W>(&self, _writer: &mut W, _index: usize) -> Option<Result<(), fmt::Error>>
-    where
-        Self: Sized,
-        W: fmt::Write,
-    {
-        None
-    }
-}
-
-impl<'a> DisplayableMixedArgsBuilder<'a> for () {
-    type WithDisplayableArg<T>
-        = (Arg<T>,)
-    where
-        T: 'a + Display;
-
-    #[inline]
-    fn with_displayable_arg<T>(self, arg: T) -> Self::WithDisplayableArg<T>
-    where
-        T: 'a + Display,
-    {
-        let () = self;
-        (Arg(arg),)
     }
 }
 
@@ -539,38 +469,6 @@ where
         index: usize,
     ) -> Option<Result<(), fmt::Error>> {
         (index == 0).then(|| write!(writer, "{}", self.0))
-    }
-}
-impl<'a, T1> DisplayableMixedArgs<'a> for Arg<T1>
-where
-    T1: 'a + Display,
-{
-    #[inline]
-    fn display_fmt_nth<W>(&self, writer: &mut W, index: usize) -> Option<Result<(), fmt::Error>>
-    where
-        Self: Sized,
-        W: fmt::Write,
-    {
-        (index == 0).then(|| write!(writer, "{}", self.0))
-    }
-}
-
-impl<'a, T1> DisplayableMixedArgsBuilder<'a> for Arg<T1>
-where
-    T1: 'a + Display,
-{
-    type WithDisplayableArg<T>
-        = (Self, Arg<T>)
-    where
-        T: 'a + Display;
-
-    #[inline]
-    fn with_displayable_arg<T>(self, arg: T) -> Self::WithDisplayableArg<T>
-    where
-        T: 'a + Display,
-    {
-        let first = self;
-        (first, Arg(arg))
     }
 }
 
@@ -707,37 +605,6 @@ where
         Ts::dyn_display_fmt_nth(&**self, writer, index)
     }
 }
-impl<'a, Ts> DisplayableMixedArgs<'a> for &Ts
-where
-    Ts: 'a + DisplayableMixedArgs<'a>,
-{
-    #[inline]
-    fn display_fmt_nth<W>(&self, writer: &mut W, index: usize) -> Option<Result<(), fmt::Error>>
-    where
-        Self: Sized,
-        W: fmt::Write,
-    {
-        Ts::display_fmt_nth(&**self, writer, index)
-    }
-}
-
-impl<'a, Ts> DisplayableMixedArgsBuilder<'a> for &Ts
-where
-    Ts: 'a + DisplayableMixedArgsBuilder<'a>,
-{
-    type WithDisplayableArg<T>
-        = (Self, Arg<T>)
-    where
-        T: 'a + Display;
-
-    #[inline]
-    fn with_displayable_arg<T>(self, arg: T) -> Self::WithDisplayableArg<T>
-    where
-        T: 'a + Display,
-    {
-        (self, Arg(arg))
-    }
-}
 
 impl<'a, Ts> DynDebuggableMixedArgs<'a> for &Ts
 where
@@ -869,37 +736,6 @@ where
         index: usize,
     ) -> Option<Result<(), fmt::Error>> {
         Ts::dyn_display_fmt_nth(&**self, writer, index)
-    }
-}
-impl<'a, Ts> DisplayableMixedArgs<'a> for &mut Ts
-where
-    Ts: 'a + DisplayableMixedArgs<'a>,
-{
-    #[inline]
-    fn display_fmt_nth<W>(&self, writer: &mut W, index: usize) -> Option<Result<(), fmt::Error>>
-    where
-        Self: Sized,
-        W: fmt::Write,
-    {
-        Ts::display_fmt_nth(&**self, writer, index)
-    }
-}
-
-impl<'a, Ts> DisplayableMixedArgsBuilder<'a> for &mut Ts
-where
-    Ts: 'a + DisplayableMixedArgsBuilder<'a>,
-{
-    type WithDisplayableArg<T>
-        = (Self, Arg<T>)
-    where
-        T: 'a + Display;
-
-    #[inline]
-    fn with_displayable_arg<T>(self, arg: T) -> Self::WithDisplayableArg<T>
-    where
-        T: 'a + Display,
-    {
-        (self, Arg(arg))
     }
 }
 
@@ -1093,52 +929,6 @@ macro_rules! impl_variadic {
             }
         }
 
-
-        impl<'a $(, $type )*> DisplayableMixedArgs<'a> for ($( $type, )*)
-        where
-            $( $type: DisplayableMixedArgs<'a>, )*
-        {
-            #[inline]
-            fn display_fmt_nth<W>(
-                &self,
-                writer: &mut W,
-                index: usize,
-            ) -> Option<Result<(), fmt::Error>>
-            where
-                Self: Sized,
-                W: fmt::Write,
-            {
-                $(
-                    let count = self.$field.num_args();
-                    let Some(index) = index.checked_sub(count) else {
-                        return $type::display_fmt_nth(&self.$field, writer, index);
-                    };
-                )*
-                let _ = index;
-                None
-            }
-        }
-
-        impl<'a $(, $type )*> DisplayableMixedArgsBuilder<'a> for ($( $type, )*)
-        where
-            $( $type: DisplayableMixedArgsBuilder<'a>, )*
-        {
-            type WithDisplayableArg<T>
-                = impl_variadic_with_arg_ty!( [ $( ( $field $type ) )* ] [ $( $rest )* ] T )
-            where
-                T: 'a + Display;
-
-            #[inline]
-            fn with_displayable_arg<T>(self, arg: T) -> Self::WithDisplayableArg<T>
-            where
-                T: 'a + Display,
-            {
-                impl_variadic_with_arg_method!(
-                    [ $( ( $field $type ) )* ] [ $( $rest )* ] self arg
-                )
-            }
-        }
-
         impl<'a $(, $type )*> DynDebuggableMixedArgs<'a> for ($( $type, )*)
         where
             $( $type: DynDebuggableMixedArgs<'a>, )*
@@ -1300,13 +1090,12 @@ mod alloc_impls {
     use alloc::sync::Arc;
     use core::alloc::Allocator;
     use core::any::Any;
-    use core::fmt::{self, Debug, Display};
+    use core::fmt::{self, Debug};
 
     use crate::{
-        Arg, DebuggableMixedArgs, DebuggableMixedArgsBuilder, DisplayableMixedArgs,
-        DisplayableMixedArgsBuilder, DynArg, DynDebuggableMixedArgs, DynDisplayableMixedArgs,
-        DynMixedArgs, DynMixedArgsBuilder, MixedArgs, MixedArgsBuilder, StaticTypeMetadata,
-        TypeMetadata,
+        Arg, DebuggableMixedArgs, DebuggableMixedArgsBuilder, DynArg, DynDebuggableMixedArgs,
+        DynDisplayableMixedArgs, DynMixedArgs, DynMixedArgsBuilder, MixedArgs, MixedArgsBuilder,
+        StaticTypeMetadata, TypeMetadata,
     };
 
     impl<T, A: Allocator> MixedArgs for Box<T, A>
@@ -1399,38 +1188,6 @@ mod alloc_impls {
             index: usize,
         ) -> Option<Result<(), fmt::Error>> {
             T::dyn_display_fmt_nth(&**self, writer, index)
-        }
-    }
-
-    impl<'a, T, A: Allocator> DisplayableMixedArgs<'a> for Box<T, A>
-    where
-        T: DisplayableMixedArgs<'a>,
-    {
-        #[inline]
-        fn display_fmt_nth<W>(&self, writer: &mut W, index: usize) -> Option<Result<(), fmt::Error>>
-        where
-            Self: Sized,
-            W: fmt::Write,
-        {
-            T::display_fmt_nth(&**self, writer, index)
-        }
-    }
-
-    impl<'a, T, A: Allocator> DisplayableMixedArgsBuilder<'a> for Box<T, A>
-    where
-        T: DisplayableMixedArgsBuilder<'a>,
-    {
-        type WithDisplayableArg<U>
-            = (Self, Arg<U>)
-        where
-            U: 'a + Display;
-
-        #[inline]
-        fn with_displayable_arg<U>(self, arg: U) -> Self::WithDisplayableArg<U>
-        where
-            U: 'a + Display,
-        {
-            (self, Arg(arg))
         }
     }
 
@@ -1573,38 +1330,6 @@ mod alloc_impls {
         }
     }
 
-    impl<'a, T> DisplayableMixedArgs<'a> for Arc<T>
-    where
-        T: DisplayableMixedArgs<'a>,
-    {
-        #[inline]
-        fn display_fmt_nth<W>(&self, writer: &mut W, index: usize) -> Option<Result<(), fmt::Error>>
-        where
-            Self: Sized,
-            W: fmt::Write,
-        {
-            T::display_fmt_nth(&**self, writer, index)
-        }
-    }
-
-    impl<'a, T> DisplayableMixedArgsBuilder<'a> for Arc<T>
-    where
-        T: DisplayableMixedArgsBuilder<'a>,
-    {
-        type WithDisplayableArg<U>
-            = (Self, Arg<U>)
-        where
-            U: 'a + Display;
-
-        #[inline]
-        fn with_displayable_arg<U>(self, arg: U) -> Self::WithDisplayableArg<U>
-        where
-            U: 'a + Display,
-        {
-            (self, Arg(arg))
-        }
-    }
-
     impl<'a, T> DynDebuggableMixedArgs<'a> for Arc<T>
     where
         T: ?Sized + DynDebuggableMixedArgs<'a>,
@@ -1665,10 +1390,9 @@ mod tests {
     use std::sync::Mutex;
 
     use crate::{
-        Arg, DebuggableMixedArgs, DebuggableMixedArgsBuilder, DisplayableMixedArgs,
-        DisplayableMixedArgsBuilder, DynArg, DynDebuggableMixedArgs, DynDisplayableMixedArgs,
-        DynMixedArgs, DynMixedArgsBuilder, MixedArgs, MixedArgsBuilder, StaticTypeMetadata,
-        TypeMetadata,
+        Arg, DebuggableMixedArgs, DebuggableMixedArgsBuilder, DynArg, DynDebuggableMixedArgs,
+        DynDisplayableMixedArgs, DynMixedArgs, DynMixedArgsBuilder, MixedArgs, MixedArgsBuilder,
+        StaticTypeMetadata, TypeMetadata,
     };
 
     #[test]

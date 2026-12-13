@@ -2,7 +2,7 @@ use alloc::sync::Arc;
 use core::array;
 
 use polog::{
-    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DynHandler, Handler, LevelFilter,
+    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, Handler, Handler, LevelFilter,
     LogArgs, SharedHandler, SpanId, SpanKind, StaticLogArgs,
 };
 
@@ -130,9 +130,9 @@ where
     }
 }
 
-impl<T1, Context> DynHandler<Context> for Fanout<(T1,), 1>
+impl<T1, Context> Handler<Context> for Fanout<(T1,), 1>
 where
-    T1: DynHandler<Context>,
+    T1: Handler<Context>,
     Context: Clone + ContextArgs,
 {
     #[inline]
@@ -2016,7 +2016,7 @@ impl_variadics! {
 #[cfg(test)]
 mod tests {
     use polog::{
-        BaseHandler, BorrowingHandler, Descriptor, Discard, DynHandler, Handler, Level,
+        BaseHandler, BorrowingHandler, Descriptor, Discard, Handler, Handler, Level,
         LevelFilter, PollInstrument, SpanKind, log_descriptor_ref,
     };
     use polog_test_helpers::accept_all::AcceptAll;

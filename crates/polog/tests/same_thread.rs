@@ -70,7 +70,7 @@ impl polog::BaseHandler for SameThreadLogger {
     fn flush_on_panic(&mut self) {}
 }
 
-impl<Context> polog::DynHandler<Context> for SameThreadLogger
+impl<Context> polog::Handler<Context> for SameThreadLogger
 where
     Context: ContextArgs,
 {

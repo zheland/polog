@@ -4,8 +4,8 @@ use core::{fmt, mem};
 use std::sync::{Arc, Mutex};
 
 use polog::{
-    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DisplayableMixedArgs, DynHandler,
-    Handler, LevelFilter, LogArgs, SharedHandler, SpanId, SpanIdGenerator, SpanKind, StaticLogArgs,
+    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DisplayableMixedArgs, Handler,
+    LevelFilter, LogArgs, SharedHandler, SpanId, SpanIdGenerator, SpanKind, StaticLogArgs,
 };
 use polog_util::{
     BaseExternalHandler, ExternalArgs, ExternalArgsVisitor, ExternalDescriptor, ExternalHandler,
@@ -101,7 +101,7 @@ impl BaseHandler for Tracker {
     }
 }
 
-impl<Context> DynHandler<Context> for Tracker
+impl<Context> Handler<Context> for Tracker
 where
     Context: ContextArgs,
 {

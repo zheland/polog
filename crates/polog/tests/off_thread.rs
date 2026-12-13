@@ -173,7 +173,7 @@ impl polog::BaseHandler for OffThreadLogger {
     fn flush_on_panic(&mut self) {}
 }
 
-impl<Context> polog::DynHandler<Context> for OffThreadLogger
+impl<Context> polog::Handler<Context> for OffThreadLogger
 where
     Context: ContextArgs,
 {
