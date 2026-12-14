@@ -141,7 +141,7 @@ where
 
 #[test]
 fn test_panic_and_bug() {
-    let logger = Logger::new(PanicHandler::new());
+    let logger = Logger::new_concrete(PanicHandler::new());
 
     let result = catch_unwind_on_thread(|| {
         polog::fatal!(&logger, "fatal example"; f1 = 1, f2 = 2);
@@ -167,7 +167,7 @@ fn test_panic_and_bug() {
 #[expect(clippy::too_many_lines, reason = "better to keep together")]
 #[test]
 fn test_panic_and_bug_assert() {
-    let logger = Logger::new(PanicHandler::new());
+    let logger = Logger::new_concrete(PanicHandler::new());
     let result = catch_unwind_on_thread(|| {
         let logger = polog::info_span!(&logger, "unnamed span");
         polog::bug_assert!(2 - 1 == 1, &logger);
@@ -284,7 +284,7 @@ fn test_panic_and_bug_assert() {
 #[expect(clippy::too_many_lines, reason = "better to keep together")]
 #[test]
 fn test_panic_and_bug_assert_eq() {
-    let logger = Logger::new(PanicHandler::new());
+    let logger = Logger::new_concrete(PanicHandler::new());
 
     let result = catch_unwind_on_thread(|| {
         let logger = polog::info_span!(&logger, "unnamed span");
@@ -402,7 +402,7 @@ fn test_panic_and_bug_assert_eq() {
 #[expect(clippy::too_many_lines, reason = "better to keep together")]
 #[test]
 fn test_panic_and_bug_assert_ne() {
-    let logger = Logger::new(PanicHandler::new());
+    let logger = Logger::new_concrete(PanicHandler::new());
 
     let result = catch_unwind_on_thread(|| {
         let logger = polog::info_span!(&logger, "unnamed span");

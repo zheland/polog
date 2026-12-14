@@ -14,7 +14,7 @@ The `polog` crate provides a performance‑oriented logging and span API.
 
 It supports both sync (blocking, same‑thread) formatting and deferred async
 (non‑blocking, off‑thread) formatting of values of custom types.
-It eliminates dynamic formatting for sendable values and defers formatting
+It defers formatting of sendable values and eliminates eager stringification
 for async loggers.
 
 
@@ -22,13 +22,10 @@ for async loggers.
 
 Existing logging facades like [`log`], [`tracing`], or [`slog`] force early
 stringification of non‑primitive value types when logs are sent off‑thread.
-Also all these crates use dyn‑heavy APIs with unpredictable
-devirtualization.
 
-[`polog`] logging API eliminates these overheads by moving work to compile
-time: static descriptors, monomorphized calls for sync loggers,
-into‑sendable conversion called once for all arguments for async loggers.
-Formatting can be deferred until the logs are actually consumed.
+[`polog`] logging API eliminates this with into‑sendable conversion per
+event: same‑thread handlers format in place, and off‑thread handlers take
+the arguments once and defer formatting until the event is consumed.
 
 
 ## About
@@ -37,10 +34,12 @@ Formatting can be deferred until the logs are actually consumed.
 It separates the call‑site API from the backend [`Handler`].
 
 Every log or span call site creates a static [`Descriptor`] and passes a
-heterogeneous tuple of key‑value arguments to the handler.
-A same‑thread logger can format those arguments directly.
-An off‑thread logger can convert them into a `'static + Send + Any` form and
-defer formatting until the event is consumed.
+heterogeneous tuple of key‑value arguments to the handler as a
+[`&mut dyn DynLogArgs`].
+A same‑thread handler formats those arguments directly.
+An off‑thread handler converts them into a `'static + Send + Sync` form via
+[`TakeSharedDisplayableArgs`] and defers formatting until the event is
+consumed.
 
 
 ## When to use `polog` and when not to
@@ -53,8 +52,6 @@ Choose `polog` if:
 - You want the ability to log to be visible in function signatures, with no
   hidden thread‑local or global state.
 - You log from many async tasks and want to avoid formatting before sending.
-- You can afford slightly higher compile times for better runtime
-  performance.
 - You are building an application (not a library) where you control the
   logger.
 - You want the macro layer to be replaceable: every call site expansion is
@@ -73,8 +70,6 @@ Avoid `polog` if:
 - You need a structured-output backend (JSON, logfmt, protobuf) that keeps
   primitive types typed by default. `polog` delivers every argument as its
   `Display`-rendered text, so `123` arrives as `"123"`.
-- You cannot accept the compile‑time and binary‑size impact of
-  monomorphization.
 - You need a mature ecosystem of log processors, formatters, and transports
   right now.
 
@@ -89,9 +84,9 @@ polog = "0.1.1"
 
 Note that `polog` itself is a logging facade.
 In executables you need a logger backend that implements the [`Handler`]
-trait. You can use [`pologger`] as a reference logger backend
-implementation, and compose optional middleware/utilities from
-[`polog-util`].
+trait.
+You can use [`pologger`] as a reference logger backend implementation, and
+compose optional middleware/utilities from [`polog-util`].
 
 ```toml
 [dependencies]
@@ -105,13 +100,8 @@ pologger = "0.1.1"    # Reference logger backend implementation.
 
 In libraries, pass the logger argument between the functions that use it:
 ```rust
-async fn do_smth<L>(logger: &mut L)
-where
-    L: polog::Logger,
-{
+async fn do_smth(logger: &polog::Logger) {
     // ...
-
-    use polog::LoggerExt;
 
     polog::info!(logger, "Message 1"; int_type, string, key = lazy_evaluated() + 123);
     polog::info!(logger, "Message 2"; static_str_ref, :t non_static_str_ref);
@@ -122,12 +112,9 @@ where
     let logger = polog::info_span!(logger, "Span example"; arg1, (ARG2_NAME) = arg2_value);
 
     let handle1 = std::thread::spawn({
-        // `.detach()` clones the handler and captures the current `SpanId`
+        // `.detached()` clones the handler and captures the current `SpanId`
         // without emitting any span events.
-        // The span itself is created lazily on the spawned thread, so its
-        // arguments can depend on the thread's state and its enter timestamp is
-        // accurate.
-        let mut logger = logger.detach();
+        let mut logger = logger.detached();
         move || {
             let mut logger = polog::info_span!(&mut logger, "Thread"; ? param1, param2);
             some_func(param1, param2, &mut logger)
@@ -135,22 +122,22 @@ where
     });
 
     let future1 = tokio::task::spawn({
-        let mut logger = logger.detach();
+        let mut logger = logger.detached();
         async move {
             let mut logger = polog::info_span!(&mut logger, "Task 1"; ? param1, param2);
             some_async_func1(param1, param2, &mut logger).await
         }
     });
 
-    let deferred = polog::deferred_info_span!(&logger, "Task 2"; ? param1, param2);
+    let span = polog::deferred_info_span!(&logger, "Task 2"; ? param1, param2);
     let future2 = tokio::task::spawn({
         // `PollInstrumented` wraps the future so its polls are traced through
         // `enter_poll_span`, `pending_poll_span`, and `ready_poll_span` events.
         // The instrumented span inherits `logger`'s descriptor and parent
         // `SpanId`.
         use polog::PollInstrument;
-        (|mut logger| async move { some_async_func2(param1, param2, &mut logger).await })
-            .poll_instrument(deferred)
+        (|logger| async move { some_async_func2(param1, param2, &logger).await })
+            .poll_instrument(span)
     });
 
     // `owning_span!` returns an `OwningSpan` that can be stored.
@@ -184,17 +171,16 @@ To create a logger in executables, use logger backend, for example
 | Value bounds (without modifiers) | ✅ `IntoSendable + Display` | ✅ `log::kv::ToValue` | ⚠️ Sealed `tracing::Value` | ✅ `slog::Value` |
 | Supports formatting modifiers | `%`, `?`, `#%`, `#?` | `:%`, `:?` | `%`, `?` | `%`, `?`, `#%`, `#?` |
 | Structured value output | ⚠️ `Display` text<br>by default | ⚠️ Primitives | ⚠️ Primitives | ✅ `Serializer` |
-| Sync logger overhead | ✅ None for generic logger | ⚠️ `&dyn VisitSource` | ⚠️ `&dyn Visit` | ⚠️ `&dyn KV` |
-| Async logger overhead<br>for non‑primitive types| ✅ `IntoSendable` (can be no‑op) | ⚠️ `format!` | ⚠️ `format!` | ⚠️ `format!` |
+| Logger overhead<br>per event | ⚠️ Type-erased handler | ⚠️ Type-erased handler | ⚠️ Type-erased handler | ⚠️ Type-erased handler |
+| Sync logger overhead<br>per argument | ⚠️ Type-erased getter & formatter | ⚠️ Type-erased visitor | ⚠️ Type-erased visitor | ⚠️ Type-erased serializer |
+| Async logger overhead<br>for non‑primitive types| ✅ `IntoSendable`<br>(can be no‑op) | ⚠️ `format!` | ⚠️ `format!` | ⚠️ `format!` |
 | Static descriptor | ✅ Location, Level,<br>Message, Key names | ⛔️ No | ✅ Location, Level,<br>Message, Key names | ✅ Location, Level |
 | Compile‑time filtering<br>via Cargo features | ⛔️ No | ✅ `max_level_*` | ✅ `max_level_*` | ✅ `slog‑max‑level-*` |
-| Disabled events<br>eliminated at compile time | ⚠️ Via optimizer const‑folding | ✅ Always | ✅ Always | ✅ Always |
 | Non‑const log level | ⚠️ Emulated by the macro codegen | ✅ Yes | ⛔️ No | ⛔️ No |
 | Global logger support | ⛔️ No | ✅ Yes | ✅ Yes | ⛔️ No |
 | Parameterized logger support | ✅ Yes | ✅ Yes | ⚠️ `with_dispatch` | ✅ Yes |
 | API Complexity | ⚠️ Moderate<br>(send behavior modifiers) | ✅ Simple | ✅ Simple | ✅ Simple |
-| Monomorphization | ✅ Full | ⚠️ `dyn`‑heavy API | ⚠️ `dyn`‑heavy API | ⚠️ `dyn`‑heavy API |
-| Compile‑time impact | ⚠️ Potentially high,<br/>depends on monomorphization | ✅ Low | ⚠️ Moderate,<br/>complex macro codegen | ✅ Simple |
+| Compile‑time impact | ✅ Low | ✅ Low | ⚠️ Moderate,<br/>complex macro codegen | ✅ Low |
 | Ecosystem | ⚠️ Only [`polog`], [`polog-util`]<br/>and [`pologger`] | ✅ Huge | ✅ Huge | ⚠️ Moderate |
 
 Table of the approximately closest concepts in log‑related crates:
@@ -202,15 +188,11 @@ Table of the approximately closest concepts in log‑related crates:
 | [`polog`] | [`log`] | [`tracing`] | [`slog`] |
 |:--:|:--:|:--:|:--:|
 | `Logger` | `log!` macros / global `log::logger()` | `tracing::Span` / `tracing::Dispatch` | `slog::Logger` |
-| `SharedHandler<Context>` | `&'static dyn log::Log` / `Arc<dyn Log>` | `tracing::Dispatch` | `slog::Logger` |
-| `Handler<Context>` | `log::Log` | `tracing::Subscriber` | `slog::Drain` |
+| `Handler<Context>` | `&'static dyn log::Log` / `Arc<dyn Log>` | `tracing::Subscriber` | `slog::Drain` |
 | `Descriptor` | `log::Metadata` / `log::Record` | `tracing::Metadata` / `tracing::Event` | `slog::RecordStatic` / `slog::Record` |
-| `LogArgs` / `Arg` / `MixedArgs` | `log::kv::Value` / `log::kv::Source` | `tracing::field::Value` / `ValueSet` | `slog::Value` / `slog::KV` |
+| `DynLogArgs` / `Arg` / `Args` | `log::kv::Value` / `log::kv::Source` | `tracing::field::Value` / `ValueSet` | `slog::Value` / `slog::KV` |
 | `ContextArgs` | — | — | — |
-| `BorrowingSpan` | — | `tracing::EnteredSpan` | — |
-| `OwningSpan` | — | — | — |
-| `DeferredSpan` | — | `tracing::Span` | — |
-| `DetachedLogger` | — | — | — |
+| `ArgsSlot` / `SharedDisplayableArgsSlot` | — | — | — |
 | `PollInstrumented` | — | `tracing::Instrumented<F>` | — |
 | `SpanId` | — | `tracing::span::Id` | — |
 
@@ -218,28 +200,28 @@ Span features:
 
 | Span feature / Span aspect | [`polog`] | [`tracing`] |
 |:--------------------------:|:---------:|:-----------:|
-| Nested sync code Span ID propagation | Explicit borrowing `Span` | Thread‑locals |
-| Detached sync Span ID propagation | `DetachedLogger` + `span!` | Explicit detached parent span |
-| Async code Span ID propagation | `DetachedLogger` + `span!` | `Future` wrapping with per‑poll events |
+| Nested sync code Span ID propagation | Explicit parent `SpanId` | Thread‑locals |
+| Detached sync Span ID propagation | `detached()` + `span!` | Explicit detached parent span |
+| Async code Span ID propagation | `detached()` + `span!` | `Future` wrapping with per‑poll events |
 | Async Future Instrumenting | `PollInstrumented` wrapping with per‑poll events | `Future` wrapping with per‑poll events |
 | Sync lifecycle events | `Enter` + `Exit` | `New` + `Enter` + `Exit` + `Close` |
-| Async lifecycle events | `Enter(Detached)` + `TaskPoll` + `TaskPending` + `TaskReady` + `Exit(Detached)` | `New` + `Enter` + `Exit` + `Close` |
+| Async lifecycle events | `Enter` + `TaskPoll` + `TaskPending` + `TaskReady` + `Exit` | `New` + `Enter` + `Exit` + `Close` |
 
 Span events usage:
 
 | Lifecycle point | Span creation | Sync span entry  | Async poll entry | Async poll pending | Async poll ready | Sync span exit  | Span destruction |
 |:--:|:--:|:--:|:--:|:--:|:--:|:--:|:--:|
 | Called | once | repeatable | per poll | per poll | per poll | repeatable | on drop |
-| `polog` regular spans | `Enter(Nested/Detached)` | — | — | — | — | — | `Exit(Nested/Detached)` |
-| `polog` instrumented futures | `Enter(Detached)` | — | `TaskPoll` | `TaskPending` | `TaskReady` | — | `Exit(Detached)` |
+| `polog` regular spans | `Enter` | — | — | — | — | — | `Exit` |
+| `polog` instrumented futures | `Enter` | — | `TaskPoll` | `TaskPending` | `TaskReady` | — | `Exit` |
 | `tracing` | `New` | `Enter` | `Enter` | `Exit` | `Exit` | `Exit` | `Close` |
 
 `polog` intentionally uses a stricter span lifecycle than [`tracing`].
 A span is entered exactly once, immediately when it is created, and exited
 exactly once when it is destroyed.
 There are no separate `New`/`Close` events.
-For poll‑instrumented futures, the wrapper emits a `SpanKind::Detached`
-`Enter`/`Exit` pair around the future's lifetime, and per‑poll
+For poll‑instrumented futures, the wrapper emits a `Enter`/`Exit` pair
+around the future's lifetime, and per‑poll
 `TaskPoll`/`TaskPending`/`TaskReady` events between them, so repeated
 polling is never conflated with re‑entering the span.
 
@@ -259,12 +241,12 @@ Additionally `polog` features:
 Primary logging macros:
 | Level | Log | Spans | Inspects and mapping | Assertions and unwraps |
 |:--:|:--:|:--:|:--:|:--:|
-| passed as argument | [`log!`] | [`span!`],<br>[`owning_span!`],<br>[`deferred_span!`] | [`some_or_log!`],<br>[`none_or_log!`],<br>[`ok_or_log!`],<br>[`err_or_log!`] | - |
-| [`Level::Trace`] | [`trace!`] | [`trace_span!`],<br>[`owning_trace_span!`],<br>[`deferred_trace_span!`] | [`some_or_trace!`],<br>[`none_or_trace!`],<br>[`ok_or_trace!`],<br>[`err_or_trace!`] | - |
-| [`Level::Debug`] | [`debug!`] | [`debug_span!`],<br>[`owning_debug_span!`],<br>[`deferred_debug_span!`] | [`some_or_debug!`],<br>[`none_or_debug!`],<br>[`ok_or_debug!`],<br>[`err_or_debug!`] | - |
-| [`Level::Info`] | [`info!`] | [`info_span!`],<br>[`owning_info_span!`],<br>[`deferred_info_span!`] | [`some_or_info!`],<br>[`none_or_info!`],<br>[`ok_or_info!`],<br>[`err_or_info!`] | - |
-| [`Level::Warn`] | [`warn!`] | [`warn_span!`],<br>[`owning_warn_span!`],<br>[`deferred_warn_span!`] | [`some_or_warn!`],<br>[`none_or_warn!`],<br>[`ok_or_warn!`],<br>[`err_or_warn!`] | - |
-| [`Level::Error`] | [`error!`] | [`error_span!`],<br>[`owning_error_span!`],<br>[`deferred_error_span!`] | [`some_or_error!`],<br>[`none_or_error!`],<br>[`ok_or_error!`],<br>[`err_or_error!`] | - |
+| passed as argument | [`log!`] | [`span!`] | [`some_or_log!`],<br>[`none_or_log!`],<br>[`ok_or_log!`],<br>[`err_or_log!`] | - |
+| [`Level::Trace`] | [`trace!`] | [`trace_span!`] | [`some_or_trace!`],<br>[`none_or_trace!`],<br>[`ok_or_trace!`],<br>[`err_or_trace!`] | - |
+| [`Level::Debug`] | [`debug!`] | [`debug_span!`] | [`some_or_debug!`],<br>[`none_or_debug!`],<br>[`ok_or_debug!`],<br>[`err_or_debug!`] | - |
+| [`Level::Info`] | [`info!`] | [`info_span!`] | [`some_or_info!`],<br>[`none_or_info!`],<br>[`ok_or_info!`],<br>[`err_or_info!`] | - |
+| [`Level::Warn`] | [`warn!`] | [`warn_span!`] | [`some_or_warn!`],<br>[`none_or_warn!`],<br>[`ok_or_warn!`],<br>[`err_or_warn!`] | - |
+| [`Level::Error`] | [`error!`] | [`error_span!`] | [`some_or_error!`],<br>[`none_or_error!`],<br>[`ok_or_error!`],<br>[`err_or_error!`] | - |
 | [`Level::Bug`] | [`bug!`] | - | - | [`bug_assert!`],<br>[`bug_assert_eq!`],<br>[`bug_assert_ne!`] |
 | [`Level::Fatal`] | [`fatal!`] | - | - | [`fatal_assert!`],<br>[`fatal_assert_eq!`],<br>[`fatal_assert_ne!`],<br>[`unwrap_some_or_fatal!`],<br>[`unwrap_none_or_fatal!`],<br>[`unwrap_ok_or_fatal!`],<br>[`unwrap_err_or_fatal!`] |
 
@@ -275,70 +257,47 @@ Additional helper macros:
   [`instantiated_fn_name!`].
 
 Primary traits:
-- [`Logger`]: A frontend for emitting events and managing spans.
 - [`Handler`]: A backend or middleware log handler.
-- [`BorrowingHandler`]: A [`Handler`] that can process an event without
-  consuming its argument tuple. Its methods take `&Args` where `Args:
-  StaticLogArgs` and `&Self::EnrichedContext`, enabling fanout middleware to
-  dispatch one converted tuple to multiple branches without cloning.
-- [`SharedHandler`]: A shared handle to a backend or middleware log handler.
-- [`DynHandler`]: An object‑safe subset of [`Handler`] covering span
-  lifecycle events (`exit_span` and the poll callbacks). Used for type
-  erasure.
-- [`DebuggableDynHandler`]: A [`DynHandler`] whose concrete type also
-  implements [`Debug`].
+- [`BaseHandler`]: Handler functionality that is independent of `Context`.
 - [`PollInstrument`]: An extension trait for wrapping a future factory with
   poll instrumentation.
 - [`IntoSendable`]: A trait to convert a value into sendable static form.
-- [`LogArgs<'a>`]: A trait for heterogeneous tuples that is used for log
-  arguments. Implemented for `DisplayableMixedArgs<'a> +
-  IntoSendable<Sendable: DisplayableMixedArgs<'static>>`.
-- [`StaticLogArgs`]: The already-converted form of a log argument tuple
-  (`'static + Send + Sync + DisplayableMixedArgs<'static>`). Accepted by
-  [`Handler::log_static`] and [`Handler::enter_span_static`]. Shareable as
-  `Arc<Args>` across branches.
+- [`DynLogArgs<'a>`]: A trait for heterogeneous tuples used for log
+  arguments. Subtrait of `DynDisplayableArgs<'a>` and
+  `TakeSharedDisplayableArgs<'a>`.
+- [`TakeSharedDisplayableArgs<'a>`]: Conversion of an args slot into a
+  `SharedDisplayableArgsSlot`. Sealed.
 - [`ContextArgs`]: A trait for heterogeneous tuples that is used for log
   context. Implemented for `'static + Send + Sync +
-  DebuggableMixedArgsBuilder<'static>`.
-- [`DisplayableMixedArgs<'a>`]: A trait for heterogeneous tuples of
-  displayable values that is used for log arguments. Subtrait of
-  `DynMixedArgs<dyn Display + 'a>`.
-- [`DynMixedArgs<T>`]: A heterogeneous tuples that is used for log arguments
-  and log context to access fields as a trait object `&dyn U`. Subtrait of
-  `MixedArgs`.
-- [`MixedArgs`]: A heterogeneous tuples that is used for log arguments and
-  log context.
+  DebuggableArgsBuilder<'static>`.
+- [`DynDisplayableArgs<'a>`]: A trait for heterogeneous tuples of
+  displayable values that is used for log arguments.
+- [`DynDebuggableArgs<'a>`] / [`DebuggableArgs<'a>`] /
+  [`DebuggableArgsBuilder<'a>`]: The Debug counterparts, used for context
+  args.
+- [`DynArgs<T>`]: A heterogeneous tuple used for log arguments and log
+  context to access fields as a trait object `&dyn T`.
+- [`Args`]: A heterogeneous tuple used for log arguments and log context.
 
 Primary structs:
+- [`Logger`]: The frontend for emitting events and managing spans. Generic
+  over `H: Handler<()>` with an erased default
+  (`dyn 'static + Send + Sync + Handler<()>`).
 - [`Descriptor`]: Metadata describing a span or event.
-- [`BorrowingSpan`]: An active span that borrows a handler and emits an exit
-  event on drop. Created by [`LoggerExt::borrowing_span`] and
-  [`LoggerExt::transparent_borrowing_span`].
-- [`OwningSpan`]: An active span that owns a handler and emits an exit event
-  on drop. Created by materializing [`DeferredSpan`] with
-  [`DeferredSpan::enter`].
-- [`DeferredSpan`]: A span that owns a cloned handler and arguments builder
-  and emits no events until materialized. Created by
-  [`LoggerExt::deferred_span`].
-- [`DetachedLogger`]: A logger handle that owns a cloned handler and carries
-  a parent [`SpanId`], but does not represent a span itself. Created by
-  [`LoggerExt::detach`].
 - [`PollInstrumented`]: A future wrapper that emits per‑poll events on a
   `Detached` span.
+- [`ArgsSlot`]: An `Option`-like slot holding a heterogeneous argument
+  tuple (local, unconverted).
+- [`SharedDisplayableArgsSlot`]: An `Option`-like slot holding arguments
+  already converted to a `'static + Send + Sync` form.
 - [`SpanId`]: The unique span identifier managed by the logger handler.
 - [`SpanIdGenerator`]: A thread‑safe generator of [`SpanId`] values.
-- [`TypeErasedOwningSpan`]: An [`OwningSpan`] whose handler is erased to
-  `Box<dyn DynHandler<()> + Send + Sync>`, for storing a span in a struct
-  without a handler‑type parameter. Created by [`OwningSpan::into_erased`].
-- [`DebuggableTypeErasedOwningSpan`]: Like [`TypeErasedOwningSpan`] but the
-  erased handler also implements [`Debug`]. Created by
-  [`OwningSpan::into_debuggable_erased`].
 
 Primary enums:
 - [`Level`]: Severity level for a log entry.
 - [`SpanLevel`]: Severity level for a span entry.
 - [`LevelFilter`]: Logging filtering level.
-- [`SpanKind`]: The kind of span: `Nested` or `Detached`.
+- [`DescriptorKind`]: Whether a descriptor describes a log event or a span.
 
 
 ## Macro syntax
@@ -514,7 +473,7 @@ fn foo_bar_baz(logger: &mut impl polog::Logger) {
 
 ```rust
 polog::error!(
-    &mut logger,
+    &logger,
     "Oh no!";
          std_print,           // Most owned stdlib types like `i32` or `&'static str`.
        % std_display,         // Most owned stdlib `Display` types like `i32` or `&'static str`.
@@ -588,47 +547,43 @@ polog::error!(
         };
         &__DESCRIPTOR
     };
-    let logger = &mut *(&mut logger);
-    if let Some(context) = polog::LoggerExt::try_enable(logger, descriptor) {
-        polog::LoggerExt::log(
-            logger,
-            descriptor,
-            // Internally passes arguments as a nested tuple.
+    let logger = &*(&logger);
+    if polog::Logger::is_enabled(logger, descriptor) {
+        // Internally passes arguments as a nested tuple.
+        let mut args = polog::ArgsSlot(Some((
             (
-                (
-                    polog::Arg(std_print),
-                    polog::Arg(polog::ViaDisplay(std_display)),
-                    polog::Arg(polog::ViaDebug(std_debug)),
-                    polog::Arg(polog::AlreadySendable(owned_prim_print)),
-                    polog::Arg(polog::AlreadySendable(polog::ViaDisplay(
-                        owned_prim_display,
-                    ))),
-                    polog::Arg(polog::AlreadySendable(polog::ViaDebug(owned_prim_debug))),
-                    polog::Arg(polog::Cloneable(ref_to_prim_print)),
-                    polog::Arg(polog::Cloneable(polog::ViaDisplay(ref_to_prim_display))),
-                    polog::Arg(polog::Cloneable(polog::ViaDebug(ref_to_prim_debug))),
-                    polog::Arg(polog::Temporary(temp_prim_print)),
-                    polog::Arg(polog::Temporary(polog::ViaDisplay(temp_prim_display))),
-                    polog::Arg(polog::Temporary(polog::ViaDebug(temp_prim_debug))),
-                ),
-                polog::Arg(polog::Stringifiable(any_prim_print)),
-                polog::Arg(polog::Stringifiable(polog::ViaDisplay(any_prim_display))),
-                polog::Arg(polog::Stringifiable(polog::ViaDebug(any_prim_debug))),
-                polog::Arg(expressions.can() - (be + used) + as_ * well),
-                polog::Arg(keys_are_optional + for_most_values),
-                polog::Arg(explicit_keys_may_be_identifiers),
-                polog::Arg(explicit_keys_may_be_string_literals),
-                polog::Arg(explicit_keys_may_be_const_exprs),
-                polog::Arg(polog::Stringifiable(core::format_args!(
-                    "keys is mandatory for `:f` exprs, {hex:02x}{:3}{float:.5e}{:3}",
-                    var1 + var2,
-                    var3 + var4,
+                polog::Arg(std_print),
+                polog::Arg(polog::ViaDisplay(std_display)),
+                polog::Arg(polog::ViaDebug(std_debug)),
+                polog::Arg(polog::AlreadySendable(owned_prim_print)),
+                polog::Arg(polog::AlreadySendable(polog::ViaDisplay(
+                    owned_prim_display,
                 ))),
+                polog::Arg(polog::AlreadySendable(polog::ViaDebug(owned_prim_debug))),
+                polog::Arg(polog::Cloneable(ref_to_prim_print)),
+                polog::Arg(polog::Cloneable(polog::ViaDisplay(ref_to_prim_display))),
+                polog::Arg(polog::Cloneable(polog::ViaDebug(ref_to_prim_debug))),
+                polog::Arg(polog::Temporary(temp_prim_print)),
+                polog::Arg(polog::Temporary(polog::ViaDisplay(temp_prim_display))),
+                polog::Arg(polog::Temporary(polog::ViaDebug(temp_prim_debug))),
             ),
-            context,
-        );
+            polog::Arg(polog::Stringifiable(any_prim_print)),
+            polog::Arg(polog::Stringifiable(polog::ViaDisplay(any_prim_display))),
+            polog::Arg(polog::Stringifiable(polog::ViaDebug(any_prim_debug))),
+            polog::Arg(expressions.can() - (be + used) + as_ * well),
+            polog::Arg(keys_are_optional + for_most_values),
+            polog::Arg(explicit_keys_may_be_identifiers),
+            polog::Arg(explicit_keys_may_be_string_literals),
+            polog::Arg(explicit_keys_may_be_const_exprs),
+            polog::Arg(polog::Stringifiable(core::format_args!(
+                "keys is mandatory for `:f` exprs, {hex:02x}{:3}{float:.5e}{:3}",
+                var1 + var2,
+                var3 + var4,
+            ))),
+        )));
+        polog::Logger::log(logger, descriptor, &mut args);
     }
-    polog::LoggerExt::panic_if_critical(logger, descriptor);
+    polog::Logger::panic_if_critical(logger, descriptor);
 }
 ```
 
@@ -638,87 +593,57 @@ polog::error!(
 ## Span support
 
 Spans track hierarchical regions of execution.
-`polog` uses explicit parent span borrowing or detaching, giving the caller
-full control over span ancestry and lifetime.
+`polog` uses explicit parent span IDs carried in a `Logger` value, giving
+the caller full control over span ancestry and lifetime.
 
-### Span types
+A `Logger` carries the current `SpanId` and (optionally) the span
+`Descriptor` that created it.
+Dropping a `Logger` with a non‑empty span emits `exit_span`.
 
-`polog` exposes three span constructors, each producing a distinct type:
+There are three ways to derive a new `Logger` from an existing one:
 
-| Macro | Returns | Handler ownership | Emits enter/exit | Cross‑thread |
-|:--:|:--:|:--:|:--:|:--:|
-| [`span!`] | [`BorrowingSpan<'a, H>`] | borrowed (`&'a mut H`) | yes | no |
-| [`owning_span!`] | [`OwningSpan<H>`] | owned (`H`) | yes | yes (if `H: Send`) |
-| [`deferred_span!`] | [`DeferredSpan<H, _>`] | owned (cloned) | no (until materialized) | yes (if `H: Send`) |
+| Operation | Returns | Effect |
+|:--:|:--:|:--:|
+| [`Logger::span`] | new `Logger` with a fresh `SpanId` | calls `enter_span`/`exit_span` |
+| [`Logger::detached`] | new `Logger` with the same `SpanId` | no new enter/exit |
+| [`Logger::detached_root`] | new `Logger` with `SpanId = None` | no span |
 
-In addition, [`LoggerExt::detach`] creates a [`DetachedLogger<H>`]: a
-lightweight logger handle that carries a cloned handler and the current
-[`SpanId`] but does not represent a span itself.
-A span created from a `DetachedLogger` (for example, with `span!`) is
-reported as [`SpanKind::Detached`], because the original logger is not
-blocked by it.
+[`Logger::span`] returns a `Logger` that owns a clone of the `Arc`-shared
+handler and `SpanIdGenerator`, so it can be moved across threads or stored
+in a struct.
 
-### Choosing a span type
+### Instrumented futures
 
-- **Use [`span!`] when the span lives within the same scope as the parent.**
-  The returned [`BorrowingSpan`] borrows the handler, so the borrow checker
-  enforces that the parent cannot emit events until the child is dropped.
-  This is the default choice and corresponds to `tracing::EnteredSpan` /
-  `slog::Logger` guards.
+[`PollInstrumented<F, H>`] wraps a future and emits `enter_poll_span`,
+`pending_poll_span`, and `ready_poll_span` events around each poll. Build
+one by calling [`PollInstrument::poll_instrument`] on a closure that
+returns a future:
 
-- **Use [`owning_span!`] when the span must be stored or moved.** The
-  returned [`OwningSpan`] owns a cloned handler and can be placed in a
-  struct field, returned from a function, or sent to another thread. The
-  parent is no longer blocked, so the span is reported as
-  [`SpanKind::Detached`]. The canonical use case is RAII: store the span in
-  a struct whose `Drop` marks the end of the struct's lifetime.
+```rust
+use polog::PollInstrument;
 
-- **Use [`deferred_span!`] when the span's entry point is not yet known.**
-  The returned [`DeferredSpan`] captures the descriptor, a lazy argument
-  factory, and a cloned handler without emitting any events. Call
-  [`DeferredSpan::enter`] later to materialize an [`OwningSpan`], or pass it
-  to [`PollInstrument::poll_instrument`] to wrap a future with per‑poll
-  events.
-
-- **Use [`LoggerExt::detach`] when a span context must cross a thread or
-  task boundary** but the span itself does not need to be stored as a value.
-  The returned [`DetachedLogger`] is a lightweight logger. Create spans from
-  it inside the spawned thread or task where their arguments are known.
+let span = polog::info_span!(&logger, "Instrumented Async Fn.");
+let future = (|logger| async move {
+    // ... `logger` has the same `SpanId` as `span`, no new enter/exit.
+    some_async_func(&logger).await
+})
+.poll_instrument(span);
+```
 
 ### Type erasure
 
-A library that stores an owning span in a struct must otherwise carry
-`H: Handler<()>` through every type that touches that struct.
-[`TypeErasedOwningSpan`] erases the handler to
-`Box<dyn DynHandler<()> + Send + Sync>`, so the struct no longer needs the
-handler parameter and remains `Send + Sync`.
+A `Logger` can be erased from `Logger<ConcreteH>` to the default
+`Logger<dyn Handler<()>>` via [`Logger::into_erased`], which reuses the
+same `Arc` allocation.
+[`Logger::new`] constructs an already‑erased logger in one step.
 
 ```rust
-use polog::TypeErasedOwningSpan;
-
-pub struct Guard {
-    span: TypeErasedOwningSpan,
-}
-
-impl Guard {
-    pub fn new(logger: &impl polog::Logger) -> Self {
-        let span = polog::owning_info_span!(logger, "Guard"; acquired = true)
-            .into_erased();
-        Self { span }
-    }
-}
-
-let guard = Guard::new(&logger);
-// ...
-drop(guard);
-// Dropping `Guard` drops the erased span, which emits `exit_span` on the
-// underlying handler.
+let logger = polog::Logger::new(my_handler);   // Logger (erased)
 ```
 
-[`DebuggableTypeErasedOwningSpan`] is the same, but the erased handler also
-implements `Debug`, so the span can be formatted for diagnostics.
-See [`DynHandler`] for the object‑safe subset of [`Handler`] that makes
-erasure possible.
+`Logger::new_concrete` preserves the concrete handler type and is useful
+when a bridge or diagnostic tool needs to reach `ExternalHandler` methods or
+the `SpanIdGenerator`.
 
 ### Example
 
@@ -726,39 +651,36 @@ Example with `polog`:
 ```rust
 use polog::LoggerExt;
 
-async fn example<L>(logger: &mut L)
-where
-    L: polog::Logger,
-{
+async fn example(logger: &polog::Logger) {
     let mut logger = polog::trace_span!(logger, "Example fn.");
-    polog::info!(&mut logger, "Some info 1.");
-    polog::warn!(&mut logger, "Some warn 1.");
+    polog::info!(&logger, "Some info 1.");
+    polog::warn!(&logger, "Some warn 1.");
 
-    sync_fn(&mut logger);
-    async_fn(&mut logger).await;
+    sync_fn(&logger);
+    async_fn(&logger).await;
 
     let handle1 = std::thread::spawn({
-        let mut logger = logger.detach();
+        let mut logger = logger.detached();
         move || {
-            let mut logger = polog::trace_span!(&mut logger, "Detached Sync Fn.");
-            sync_fn(&mut logger)
+            let mut logger = polog::trace_span!(&logger, "Detached Sync Fn.");
+            sync_fn(&logger)
         }
     });
 
     let future1 = tokio::task::spawn({
-        let mut logger = logger.detach();
+        let mut logger = logger.detached();
         async move {
-            let mut logger = polog::trace_span!(&mut logger, "Detached Async Fn.");
-            async_fn(&mut logger).await
+            let mut logger = polog::trace_span!(&logger, "Detached Async Fn.");
+            async_fn(&logger).await
         }
     });
 
-    let deferred = polog::deferred_trace_span!(&mut logger, "Instrumented Async Fn.");
+    let span = polog::trace_span!(&logger, "Instrumented Async Fn.");
     // `poll_instrument` takes a `DeferredSpan` and materializes it as a
     // `Detached` span with per-poll events on top.
     let future2 = tokio::task::spawn({
         use polog::PollInstrument;
-        (|mut logger| async move { async_fn(&mut logger).await }).poll_instrument(deferred)
+        (|mut logger| async move { async_fn(&logger).await }).poll_instrument(span)
     });
 
     future1.await.unwrap();
@@ -766,19 +688,13 @@ where
     handle1.join().unwrap();
 }
 
-fn sync_fn<L>(logger: &mut L)
-where
-    L: polog::Logger,
-{
+fn sync_fn(logger: &polog::Logger) {
     let mut logger = polog::trace_span!(logger, "Sync Fn.");
     polog::info!(&mut logger, "Some info 2.");
     polog::warn!(&mut logger, "Some warn 2.");
 }
 
-async fn async_fn<L>(logger: &mut L)
-where
-    L: polog::Logger,
-{
+async fn async_fn(logger: &polog::Logger) {
     let mut logger = polog::trace_span!(logger, "Async Fn.");
     polog::info!(&mut logger, "Some info 3.");
     polog::warn!(&mut logger, "Some warn 3.");
@@ -837,7 +753,7 @@ distinct lifetimes, ownership, and visibility:
 | Category | Type | Origin | Purpose |
 |:--:|:--:|:--:|:--:|
 | Descriptor | [`Descriptor`] | Macro‑generated `'static` | Level, module path, optional target,<br>message, key names, source location. |
-| Log args | `impl `[`LogArgs<'a>`] | Call site | User‑supplied structured values. |
+| Log args | `impl `[`DynLogArgs<'a>`] | Call site | User‑supplied structured values. |
 | Context args | `impl `[`ContextArgs`] | Middleware `Handler` | Metadata injected by the middleware<br>around a call site. |
 
 ### Descriptor
@@ -852,34 +768,28 @@ it before any per‑event data is constructed.
 
 Values supplied by the caller at the macro call site.
 Their types and order are statically known, which is what enables `polog` to
-convert them into a `'static + Send` form once for deferred loggers, and to
-format them without dynamic dispatch for sync loggers.
+convert them into a `'static + Send + Sync` form once for deferred loggers.
 
-#### Argument views
+#### Argument flow
 
-The same argument tuple passes through the handler chain in one of three
-views:
+A log event's arguments pass through three forms:
 
-| View | Type | Bounds | How to share |
-|:--:|:--:|:--:|:--:|
-| Caller | `impl LogArgs<'a>` | `'a + DisplayableMixedArgs<'a> + IntoSendable<Sendable: DisplayableMixedArgs<'static>>` | Convert to Static first |
-| Static | `impl StaticLogArgs` | `'static + Send + Sync + DisplayableMixedArgs<'static>` | Wrap in `Arc<Args>` |
-| Borrowed | `&impl StaticLogArgs` | `'static + Send + Sync + DisplayableMixedArgs<'static>` | Already shareable |
-
-`Handler::log` and `Handler::enter_span` take the caller view.
-The handler can format it in place or consume it to produce the static
-view.
-`Handler::log_static` and `Handler::enter_span_static` take the static
-view, which is what an offloader worker holds after the conversion has run.
-`BorrowingHandler::log_borrowed` and `enter_span_borrowed` take the borrowed
-view, which fanout middleware passes to each branch without allocating.
+| Stage | Type | Where |
+|:--:|:--:|:--:|
+| Caller (input) | `ArgsSlot<A>` where `A: DynLogArgs<'a>` | Constructed by the macro |
+| Handler input | `&mut dyn DynLogArgs<'_>` | `Handler::log` / `enter_span` |
+| Converted (shared) | `SharedDisplayableArgsSlot` | After `take_shared_displayable_args` |
+| Converted inner | `Arc<dyn 'static + Send + Sync + DynDisplayableArgs<'static>>` | Payload of the slot |
 
 Two properties matter for correct composition:
-- `IntoSendable::into_sendable()` consumes the tuple, so a caller view can
-  be static only once. Middleware that dispatches the same event to more
-  than one branch converts once and shares the result.
-- The `Send + Sync` bounds on `StaticLogArgs` are what allow `Arc<Args>` to
-  be shared across branches.
+- `TakeSharedDisplayableArgs::take_shared_displayable_args()` consumes the
+  tuple on an `ArgsSlot`. Calling it again leaves the slot empty. Middleware
+  that dispatches the same event to more than one branch converts once and
+  clones the resulting slot (a single `Arc` refcount bump) per branch.
+- The `Arc<dyn 'static + Send + Sync + DynDisplayableArgs<'static>>` payload
+  is what lets a converted tuple reach an off‑thread worker without
+  re‑conversion. Taking from a `SharedDisplayableArgsSlot` is a no‑op aside
+  from moving the `Arc` out.
 
 ### Context args
 
@@ -910,7 +820,7 @@ Same‑thread logger:
 ```rust
 use std::io::{self, Write};
 
-use polog::{Descriptor, SpanId, SpanKind};
+use polog::{BaseHandler, Descriptor, Handler, SpanId};
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 pub struct SameThreadLogger;
@@ -1522,7 +1432,7 @@ The trade is deliberate.
 No thread-local lookup per event, and the span context is visible from every
 function signature.
 Detaching across a thread or task boundary is an explicit
-`LoggerExt::detach`, not an inheritance from a thread-local that may or may
+`LoggerExt::detached`, not an inheritance from a thread-local that may or may
 not be set.
 
 ### Why are there no dynamic span fields?
@@ -1644,7 +1554,7 @@ Yes. `polog` is runtime‑agnostic:
 
 - The `Logger` parameter is ordinary `&mut L where L: polog::Logger`; no
   logging or span signature mentions a runtime type.
-- `LoggerExt::detach` and `LoggerExt::borrowing_span` produce
+- `LoggerExt::detached` and `LoggerExt::borrowing_span` produce
   `DetachedLogger` and `OwningSpan` that are `Send` when the handler is
   `Send`, so a span can be moved into `tokio::spawn`,
   `async_std::task::spawn`, `smol::spawn`, or a hand‑rolled future.
@@ -1945,7 +1855,7 @@ additional terms or conditions.
 [`LoggerExt::borrowing_span`]: https://docs.rs/polog/latest/polog/trait.LoggerExt.html#method.borrowing_span
 [`LoggerExt::transparent_borrowing_span`]: https://docs.rs/polog/latest/polog/trait.LoggerExt.html#method.transparent_span
 [`LoggerExt::deferred_span`]: https://docs.rs/polog/latest/polog/trait.LoggerExt.html#method.deferred_span
-[`LoggerExt::detach`]: https://docs.rs/polog/latest/polog/trait.LoggerExt.html#method.detach
+[`LoggerExt::detached`]: https://docs.rs/polog/latest/polog/trait.LoggerExt.html#method.detached
 [`DynHandler`]: https://docs.rs/polog/latest/polog/trait.DynHandler.html
 [`DebuggableDynHandler`]: https://docs.rs/polog/latest/polog/trait.DebuggableDynHandler.html
 [`Handler`]: https://docs.rs/polog/latest/polog/trait.Handler.html

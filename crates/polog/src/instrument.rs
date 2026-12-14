@@ -140,7 +140,7 @@ impl<F, H: ?Sized + 'static + Send + Sync + Handler<()>> PollInstrumented<F, H> 
         // `SpanId`, so any events or child spans created inside the future
         // are correctly attributed to the poll span.
 
-        let future = future_func(logger.transparent_span());
+        let future = future_func(logger.detached());
         Self { future, logger }
     }
 }

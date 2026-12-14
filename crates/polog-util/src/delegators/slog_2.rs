@@ -711,7 +711,7 @@ mod tests {
     }
 
     fn test_log_basic(tracker: &Tracker) {
-        let mut logger = Logger::new(ViaSlog {
+        let mut logger = Logger::new_concrete(ViaSlog {
             handler: tracker.logger(),
             flags: ViaSlogFlags::all(),
         });
@@ -773,7 +773,7 @@ mod tests {
     fn test_log_fanout(tracker: &Tracker) {
         use crate::Fanout2;
 
-        let mut logger = Logger::new(Fanout2::new((
+        let mut logger = Logger::new_concrete(Fanout2::new((
             ViaSlog {
                 handler: tracker.logger(),
                 flags: ViaSlogFlags::all(),
@@ -815,7 +815,7 @@ mod tests {
 
     #[expect(clippy::unwrap_used, reason = "okay in tests")]
     async fn test_log_async(tracker: &Tracker) {
-        let mut logger = Logger::new_erased(ViaSlog {
+        let mut logger = Logger::new(ViaSlog {
             handler: tracker.logger(),
             flags: ViaSlogFlags::all(),
         });

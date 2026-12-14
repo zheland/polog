@@ -245,7 +245,7 @@ where
 #[test]
 fn test_async_logger_log() {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let logger = Logger::new(OffThreadHandler::new(tx));
+    let logger = Logger::new_concrete(OffThreadHandler::new(tx));
     let file = producers::FILE;
     let base_line = producers::PRODUCE_LOGS_BASE_LINE;
     let handle = std::thread::spawn(move || {
@@ -405,7 +405,7 @@ fn test_async_logger_log() {
 #[test]
 fn test_async_logger_span() {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let logger = Logger::new(OffThreadHandler::new(tx));
+    let logger = Logger::new_concrete(OffThreadHandler::new(tx));
     let handle = std::thread::spawn(move || producers::produce_spanned_logs(&logger));
 
     assert!(matches!(
@@ -640,7 +640,7 @@ async fn test_async_logger_async() {
     }
 
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let logger = Logger::new(OffThreadHandler::new(tx));
+    let logger = Logger::new_concrete(OffThreadHandler::new(tx));
     let _handle = tokio::task::spawn(func1(logger));
 
     assert!(matches!(

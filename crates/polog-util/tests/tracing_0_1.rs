@@ -13,11 +13,11 @@ use polog_util_test_helpers::tracker::Tracker;
 fn test_tracing_global() {
     let tracker = Tracker::default();
     tracker.set_details_enabled(true);
-    TracingBridge::new(Logger::new(tracker.clone()))
+    TracingBridge::new(Logger::new_concrete(tracker.clone()))
         .try_install_global()
         .unwrap();
 
-    let mut logger = Logger::new(tracing_0_1::dispatcher::get_default(|dispatch| {
+    let mut logger = Logger::new_concrete(tracing_0_1::dispatcher::get_default(|dispatch| {
         ViaTracing::new(dispatch.clone())
     }));
 

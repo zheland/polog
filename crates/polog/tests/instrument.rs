@@ -16,7 +16,7 @@ where
 
 #[tokio::test]
 async fn test_instrumented() {
-    let mut tracker = Logger::new(Tracker::default());
+    let mut tracker = Logger::new_concrete(Tracker::default());
     let polled = polog::info_span!(&mut tracker, "Polled");
     let task = tokio::task::spawn(example.poll_instrument(polled));
     task.await.unwrap();

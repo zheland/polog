@@ -8,6 +8,6 @@ use polog_test_helpers::check_handler;
 #[test]
 fn test_accept_all() {
     check_handler::check_basic_handler_fns(&AcceptAll);
+    check_handler::check_basic_logger_fns(&Logger::new_concrete(AcceptAll));
     check_handler::check_basic_logger_fns(&Logger::new(AcceptAll));
-    check_handler::check_basic_logger_fns(&Logger::new_erased(AcceptAll));
 }

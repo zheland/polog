@@ -67,7 +67,7 @@ macro_rules! span {
                 &mut args,
             )
         } else {
-            $crate::Logger::transparent_span(logger)
+            $crate::Logger::detached(logger)
         }
     }};
 }

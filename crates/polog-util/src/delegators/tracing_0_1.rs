@@ -702,7 +702,8 @@ mod tests {
     where
         S: 'static + Send + Sync + Clone + tracing_0_1::Subscriber,
     {
-        let mut logger = Logger::new(ViaTracing::new(tracing_core::Dispatch::new(dispatch)));
+        let mut logger =
+            Logger::new_concrete(ViaTracing::new(tracing_core::Dispatch::new(dispatch)));
         drop(tracker.take_events()); // Drop multiple `RegisterCallsite` messages.
 
         // Test: `Handler::log` with no args.
@@ -804,7 +805,7 @@ mod tests {
         use crate::Fanout2;
 
         let handler = || ViaTracing::new(tracing_core::Dispatch::new(dispatch.clone()));
-        let mut logger = Logger::new(Fanout2::new((handler(), handler())));
+        let mut logger = Logger::new_concrete(Fanout2::new((handler(), handler())));
         drop(tracker.take_events()); // Drop multiple `RegisterCallsite` messages.
 
         // Test: `Handler::log_static`.
@@ -875,7 +876,7 @@ mod tests {
     where
         S: 'static + Send + Sync + Clone + tracing_0_1::Subscriber,
     {
-        let mut logger = Logger::new_erased(ViaTracing::new(tracing_core::Dispatch::new(dispatch)));
+        let mut logger = Logger::new(ViaTracing::new(tracing_core::Dispatch::new(dispatch)));
         drop(tracker.take_events()); // Drop multiple `RegisterCallsite` messages.
 
         let deferred = polog::info_span!(&mut logger, "Polled");
@@ -927,7 +928,8 @@ mod tests {
     where
         S: 'static + Send + Sync + Clone + tracing_0_1::Subscriber,
     {
-        let mut logger = Logger::new(ViaTracing::new(tracing_core::Dispatch::new(dispatch)));
+        let mut logger =
+            Logger::new_concrete(ViaTracing::new(tracing_core::Dispatch::new(dispatch)));
         drop(tracker.take_events()); // Drop multiple `RegisterCallsite` messages.
 
         let next_span_id = SPAN_ID_GENERATOR.as_inner().load(atomic::Ordering::Relaxed);

@@ -550,7 +550,7 @@ mod tests {
 
     #[test]
     fn test_handler_by_ref() {
-        let mut logger = Logger::new(Discard);
+        let mut logger = Logger::new_concrete(Discard);
         log!(&mut logger, Level::Info, "Message");
         let mut span = span!(&mut logger, SpanLevel::Info, "Message");
         log!(&mut span, Level::Info, "Message");
@@ -566,15 +566,23 @@ mod tests {
 
         let span_id_generator = SpanIdGenerator::new();
 
-        log!(&mut Logger::new(Box::new(Discard)), Level::Info, "Message");
-        log!(&mut Logger::new(Arc::new(Discard)), Level::Info, "Message");
+        log!(
+            &mut Logger::new_concrete(Box::new(Discard)),
+            Level::Info,
+            "Message"
+        );
+        log!(
+            &mut Logger::new_concrete(Arc::new(Discard)),
+            Level::Info,
+            "Message"
+        );
 
-        let mut logger = Logger::new(Box::new(Discard));
+        let mut logger = Logger::new_concrete(Box::new(Discard));
         let mut span = span!(&mut logger, SpanLevel::Info, "Message");
         log!(&mut span, Level::Info, "Message");
         drop(span);
 
-        let mut logger = Logger::new(Arc::new(Discard));
+        let mut logger = Logger::new_concrete(Arc::new(Discard));
         let mut span = span!(&mut logger, SpanLevel::Info, "Message");
         log!(&mut span, Level::Info, "Message");
         drop(span);

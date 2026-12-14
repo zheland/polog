@@ -180,7 +180,7 @@ fn convert_args_to_event_into(
 )]
 #[test]
 fn test_same_thread_log() {
-    let logger = Logger::new(SameThreadHandler::new());
+    let logger = Logger::new_concrete(SameThreadHandler::new());
     let file = producers::FILE;
     let base_line = producers::PRODUCE_LOGS_BASE_LINE;
     producers::produce_logs(&logger, polog::Level::Error);
@@ -331,12 +331,16 @@ fn test_same_thread_log() {
     assert_eq!(events.next(), None);
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "better to keep within a single function"
+)]
 #[cfg(feature = "alloc")]
 #[test]
 fn test_same_thread_span() {
     use polog::Logger;
 
-    let logger = Logger::new(SameThreadHandler::new());
+    let logger = Logger::new_concrete(SameThreadHandler::new());
 
     producers::produce_spanned_logs(&logger);
     let events = mem::take(&mut *logger.handler().0.lock());

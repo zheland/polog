@@ -62,15 +62,22 @@ struct Span {
 }
 
 impl Logger {
-    /// Creates a logger that emits to `handler`.
+    /// Creates a logger that erases the handler's concrete type.
+    ///
+    /// This is the default constructor.
+    /// The most code should use it.
+    /// To preserve the handler type (for bridges or diagnostic tooling),
+    /// use [`new_concrete`].
     ///
     /// The logger starts with no active span.
     /// Every span descendant created from this logger shares one
     /// `SpanIdGenerator`, so span IDs are unique within the handler tree.
+    ///
+    /// [`new_concrete`]: Self::new_concrete
     #[cfg(feature = "alloc")]
     #[inline]
     #[must_use]
-    pub fn new_erased<H>(handler: H) -> Self
+    pub fn new<H>(handler: H) -> Self
     where
         H: 'static + Send + Sync + Handler<()>,
     {
@@ -93,15 +100,24 @@ impl Logger {
 }
 
 impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
-    /// Creates a logger that emits to `handler`.
+    /// Creates a logger that preserves the handler's concrete type `H`.
+    ///
+    /// Most code should use [`new`] instead — it returns an erased `Logger`
+    /// and accepts the handler via a generic parameter.
+    /// Use this form when you need to reach the handler via
+    /// [`Logger::handler`] or the span-ID generator, e.g. when adapting a
+    /// foreign logging facade.
     ///
     /// The logger starts with no active span.
     /// Every span descendant created from this logger shares one
     /// `SpanIdGenerator`, so span IDs are unique within the handler tree.
+    ///
+    /// [`new`]: Self::new
+    /// [`Logger::handler`]: Self::handler
     #[cfg(feature = "alloc")]
     #[inline]
     #[must_use]
-    pub fn new(handler: H) -> Self
+    pub fn new_concrete(handler: H) -> Self
     where
         H: Sized,
     {
@@ -135,10 +151,17 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
     where
         H: Sized,
     {
+        let this = core::mem::ManuallyDrop::new(self);
+        // SAFETY: `this` is `ManuallyDrop`, so `Logger::drop` will not run.
+        // Both fields are read out exactly once and moved into the returned
+        // `Logger`, which becomes their sole owner.
+        // No other reference to the original `self` survives this function.
+        let shared = unsafe { core::ptr::read(&raw const this.shared) };
+        // SAFETY: Same as above.
+        let span = unsafe { core::ptr::read(&raw const this.span) };
         Logger {
-            // Coersion from `Arc<Shared<H>>` to `Arc<Shared<dyn Handler>>`.
-            shared: Arc::<Shared<H>>::clone(&self.shared),
-            span: self.span,
+            shared, // Arc<Shared<H>> → Arc<Shared<dyn Handler>> via field coercion
+            span,
         }
     }
 
@@ -231,10 +254,26 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
         }
     }
 
-    /// Opens a transparent span that shares the current span ID.
+    /// Returns a logger that preserves the current span as the parent of its
+    /// events and children, but is not a span itself.
+    ///
+    /// The returned logger shares the handler and [`SpanId`] with `self`, but
+    /// has no span descriptor: it does not emit `enter_span` or `exit_span`
+    /// events, and dropping it does nothing.
+    /// Events and child spans created from it report `self`'s span as their
+    /// parent, so they correlate with the current span in the backend's view.
+    ///
+    /// Unlike [`span`], this does not create a new span; unlike
+    /// [`to_logger_without_span`], the current span context is preserved.
+    /// Use it to hand a logger to another thread or task, or to wrap a future
+    /// for poll instrumentation, without starting a new span.
+    ///
+    /// [`SpanId`]: crate::SpanId
+    /// [`span`]: Self::span
+    /// [`to_logger_without_span`]: Self::to_logger_without_span
     #[inline]
     #[must_use]
-    pub fn transparent_span(&self) -> Self {
+    pub fn detached(&self) -> Self {
         Self {
             #[cfg(feature = "alloc")]
             shared: Arc::clone(&self.shared),
@@ -262,7 +301,7 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
     /// [`span_descriptor`]: Self::span_descriptor
     #[inline]
     #[must_use]
-    pub fn to_logger_without_span(&self) -> Self {
+    pub fn detached_root(&self) -> Self {
         Self {
             shared: Arc::clone(&self.shared),
             span: Span {

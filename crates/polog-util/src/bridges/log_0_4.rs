@@ -313,7 +313,7 @@ mod tests {
 
     #[test]
     fn test_log_bridge_accessors() {
-        let mut enricher = LogBridge::new(Logger::new(polog::Discard));
+        let mut enricher = LogBridge::new(Logger::new_concrete(polog::Discard));
         assert_eq!(enricher.logger().handler(), &polog::Discard);
         assert_eq!(enricher.logger_mut().handler(), &polog::Discard);
         assert_eq!(enricher.into_logger().handler(), &polog::Discard);
