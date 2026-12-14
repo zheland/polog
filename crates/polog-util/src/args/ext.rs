@@ -5,13 +5,13 @@
 
 use core::any::Any;
 
-use polog::{DebuggableMixedArgs, DebuggableMixedArgsBuilder, DynMixedArgs, MixedArgs};
+use polog::{Args, DebuggableArgs, DebuggableArgsBuilder, DynArgs};
 
 /// Extension methods for heterogeneous argument tuples.
 ///
 /// This trait is implemented for all [`MixedArgs`] types and adds type-aware
 /// leaf access on top of the absolute-index access provided by [`MixedArgs`].
-pub trait MixedArgsExt: MixedArgs {
+pub trait MixedArgsExt: Args {
     /// Returns whether the leaf at absolute `index` has concrete type `T`.
     ///
     /// Returns:
@@ -84,14 +84,14 @@ pub trait MixedArgsExt: MixedArgs {
     }
 }
 
-impl<T> MixedArgsExt for T where T: ?Sized + MixedArgs {}
+impl<T> MixedArgsExt for T where T: ?Sized + Args {}
 
 /// Combines [`Any`] and [`DynMixedArgs<T>`] so a heterogeneous tuple can be
 /// downcast back to a concrete type when needed.
 ///
 /// This is automatically implemented for all types that are `Any +
 /// DynMixedArgs<T>`.
-pub trait AnyDynMixedArgs<T>: Any + DynMixedArgs<T>
+pub trait AnyDynMixedArgs<T>: Any + DynArgs<T>
 where
     T: ?Sized,
 {
@@ -99,7 +99,7 @@ where
 
 impl<T, U> AnyDynMixedArgs<U> for T
 where
-    T: Any + DynMixedArgs<U>,
+    T: Any + DynArgs<U>,
     U: ?Sized,
 {
 }
@@ -109,21 +109,19 @@ where
 ///
 /// This is automatically implemented for all types that are
 /// `Any + DebuggableMixedArgs<'a>`.
-pub trait AnyDebuggableMixedArgs<'a>: Any + DebuggableMixedArgs<'a> {}
+pub trait AnyDebuggableMixedArgs<'a>: Any + DebuggableArgs<'a> {}
 
-impl<'a, T> AnyDebuggableMixedArgs<'a> for T where T: ?Sized + Any + DebuggableMixedArgs<'a> {}
+impl<'a, T> AnyDebuggableMixedArgs<'a> for T where T: ?Sized + Any + DebuggableArgs<'a> {}
 
 /// Combines [`Any`] and [`DebuggableMixedArgsBuilder`] so a debuggable argument
 /// tuple builder can be downcast back to a concrete type when needed.
 ///
 /// This is automatically implemented for all types that are
 /// `Any + DebuggableMixedArgsBuilder<'a>`.
-pub trait AnyDebuggableMixedArgsBuilder<'a>: Any + DebuggableMixedArgsBuilder<'a> {}
+pub trait AnyDebuggableMixedArgsBuilder<'a>: Any + DebuggableArgsBuilder<'a> {}
 
-impl<'a, T> AnyDebuggableMixedArgsBuilder<'a> for T where
-    T: ?Sized + Any + DebuggableMixedArgsBuilder<'a>
-{
-}
+impl<'a, T> AnyDebuggableMixedArgsBuilder<'a> for T where T: ?Sized + Any + DebuggableArgsBuilder<'a>
+{}
 
 #[cfg(feature = "alloc")]
 #[cfg(test)]

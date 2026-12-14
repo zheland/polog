@@ -3,7 +3,7 @@
 use core::{fmt, mem};
 use std::sync::{Arc, Mutex};
 
-use polog::{BaseHandler, ContextArgs, Descriptor, Handler, LevelFilter, SpanId, SpanIdGenerator};
+use polog::{BaseHandler, ContextArgs, Descriptor, DynLogArgs, Handler, LevelFilter, SpanId};
 use polog_util::{
     BaseExternalHandler, ExternalArgs, ExternalArgsVisitor, ExternalDescriptor, ExternalHandler,
 };
@@ -15,7 +15,6 @@ pub struct Tracker(pub Arc<Mutex<TrackerInner>>);
 #[doc(hidden)]
 #[derive(Default, Debug)]
 pub struct TrackerInner {
-    span_id_generator: SpanIdGenerator,
     events: Vec<&'static str>,
     details: Vec<String>,
     details_enabled: bool,
@@ -53,20 +52,13 @@ impl Tracker {
 
 impl BaseHandler for Tracker {
     #[inline]
-    fn span_id_generator(&self) -> SpanId {
-        let mut this = self.0.lock().unwrap();
-        this.events.push("generate_span_id");
-        this.span_id_generator.generate()
-    }
-
-    #[inline]
-    fn flush_blocking(&mut self) {
+    fn flush_blocking(&self) {
         let mut this = self.0.lock().unwrap();
         this.events.push("flush_blocking");
     }
 
     #[inline]
-    fn flush_on_panic(&mut self) {
+    fn flush_on_panic(&self) {
         let mut this = self.0.lock().unwrap();
         this.events.push("flush_on_panic");
     }
@@ -90,7 +82,7 @@ impl BaseHandler for Tracker {
 
     #[inline]
     #[track_caller]
-    fn panic(&mut self, descriptor: &'static Descriptor, span_id: Option<SpanId>) -> ! {
+    fn panic(&self, descriptor: &'static Descriptor, span_id: Option<SpanId>) -> ! {
         let mut this = self.0.lock().unwrap();
         this.events.push("panic");
         drop(this);
@@ -103,21 +95,67 @@ where
     Context: ContextArgs,
 {
     #[inline]
-    fn exit_span(
-        &mut self,
+    fn is_enabled(&self, descriptor: &'static Descriptor, context: &Context) -> bool {
+        let mut this = self.0.lock().unwrap();
+        this.events.push("is_enabled");
+        if this.details_enabled {
+            this.details.push(format!(
+                "is_enabled({:?}, {})",
+                descriptor.message,
+                fmt_context(context)
+            ));
+        }
+        true
+    }
+
+    #[inline]
+    fn log(
+        &self,
         descriptor: &'static Descriptor,
-        span_id: SpanId,
-        span_kind: SpanKind,
+        args: &mut (dyn '_ + DynLogArgs<'_>),
+        span_id: Option<SpanId>,
         context: Context,
     ) {
         let mut this = self.0.lock().unwrap();
-        this.events.push(match span_kind {
-            SpanKind::Nested => "exit_span(nested)",
-            SpanKind::Detached => "exit_span(detached)",
-        });
+        this.events.push("log");
         if this.details_enabled {
             this.details.push(format!(
-                "exit_span({:?}, {span_id:?}, {span_kind:?}, {})",
+                "log({:?}, {}, {span_id:?}, {})",
+                descriptor.message,
+                fmt_args(&*args),
+                fmt_context(&context)
+            ));
+        }
+    }
+
+    #[inline]
+    fn enter_span(
+        &self,
+        descriptor: &'static Descriptor,
+        args: &mut (dyn '_ + DynLogArgs<'_>),
+        parent_span_id: Option<SpanId>,
+        span_id: SpanId,
+        context: Context,
+    ) {
+        let mut this = self.0.lock().unwrap();
+        this.events.push("enter_span");
+        if this.details_enabled {
+            this.details.push(format!(
+                "enter_span({:?}, {}, {parent_span_id:?}, {span_id:?}, {})",
+                descriptor.message,
+                fmt_args(&*args),
+                fmt_context(&context)
+            ));
+        }
+    }
+
+    #[inline]
+    fn exit_span(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context) {
+        let mut this = self.0.lock().unwrap();
+        this.events.push("exit_span");
+        if this.details_enabled {
+            this.details.push(format!(
+                "exit_span({:?}, {span_id:?}, {})",
                 descriptor.message,
                 fmt_context(&context)
             ));
@@ -125,12 +163,7 @@ where
     }
 
     #[inline]
-    fn enter_poll_span(
-        &mut self,
-        descriptor: &'static Descriptor,
-        span_id: SpanId,
-        context: Context,
-    ) {
+    fn enter_poll_span(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context) {
         let mut this = self.0.lock().unwrap();
         this.events.push("enter_poll_span");
         if this.details_enabled {
@@ -144,7 +177,7 @@ where
 
     #[inline]
     fn pending_poll_span(
-        &mut self,
+        &self,
         descriptor: &'static Descriptor,
         span_id: SpanId,
         context: Context,
@@ -161,12 +194,7 @@ where
     }
 
     #[inline]
-    fn ready_poll_span(
-        &mut self,
-        descriptor: &'static Descriptor,
-        span_id: SpanId,
-        context: Context,
-    ) {
+    fn ready_poll_span(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context) {
         let mut this = self.0.lock().unwrap();
         this.events.push("ready_poll_span");
         if this.details_enabled {
@@ -178,185 +206,6 @@ where
         }
     }
 }
-
-impl<Context> Handler<Context> for Tracker
-where
-    Context: ContextArgs,
-{
-    type EnrichedContext = Context;
-
-    #[inline]
-    fn try_enable(
-        &self,
-        descriptor: &'static Descriptor,
-        context: Context,
-    ) -> Option<Self::EnrichedContext> {
-        let mut this = self.0.lock().unwrap();
-        this.events.push("try_enable");
-        if this.details_enabled {
-            this.details.push(format!(
-                "try_enable({:?}, {})",
-                descriptor.message,
-                fmt_context(&context)
-            ));
-        }
-        Some(context)
-    }
-
-    #[inline]
-    fn log<'a, Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        span_id: Option<SpanId>,
-        context: Context,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        let mut this = self.0.lock().unwrap();
-        this.events.push("log");
-        if this.details_enabled {
-            this.details.push(format!(
-                "log({:?}, {}, {span_id:?}, {})",
-                descriptor.message,
-                fmt_args(&args),
-                fmt_context(&context)
-            ));
-        }
-    }
-
-    #[inline]
-    fn enter_span<'a, Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: Context,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        let mut this = self.0.lock().unwrap();
-        this.events.push(match span_kind {
-            SpanKind::Nested => "enter_span(nested)",
-            SpanKind::Detached => "enter_span(detached)",
-        });
-        if this.details_enabled {
-            this.details.push(format!(
-                "enter_span({:?}, {}, {parent_span_id:?}, {span_id:?}, {span_kind:?}, {})",
-                descriptor.message,
-                fmt_args(&args),
-                fmt_context(&context)
-            ));
-        }
-    }
-
-    #[inline]
-    fn log_static<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        span_id: Option<SpanId>,
-        context: Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        let mut this = self.0.lock().unwrap();
-        this.events.push("log_static");
-        if this.details_enabled {
-            this.details.push(format!(
-                "log_static({:?}, {}, {span_id:?}, {})",
-                descriptor.message,
-                fmt_args(&args),
-                fmt_context(&context)
-            ));
-        }
-    }
-
-    #[inline]
-    fn enter_span_static<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        let mut this = self.0.lock().unwrap();
-        this.events.push(match span_kind {
-            SpanKind::Nested => "enter_span_static(nested)",
-            SpanKind::Detached => "enter_span_static(detached)",
-        });
-        if this.details_enabled {
-            this.details.push(format!(
-                "enter_span_static({:?}, {}, {parent_span_id:?}, {span_id:?}, {span_kind:?}, {})",
-                descriptor.message,
-                fmt_args(&args),
-                fmt_context(&context)
-            ));
-        }
-    }
-}
-
-impl<Context> BorrowingHandler<Context> for Tracker
-where
-    Context: ContextArgs,
-{
-    #[inline]
-    fn log_borrowed<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: &Args,
-        span_id: Option<SpanId>,
-        context: &Context,
-    ) where
-        Args: StaticLogArgs,
-    {
-        let mut this = self.0.lock().unwrap();
-        this.events.push("log_borrowed");
-        if this.details_enabled {
-            this.details.push(format!(
-                "log_borrowed({:?}, {}, {span_id:?}, {})",
-                descriptor.message,
-                fmt_args(&args),
-                fmt_context(context)
-            ));
-        }
-    }
-
-    #[inline]
-    fn enter_span_borrowed<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: &Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: &Context,
-    ) where
-        Args: StaticLogArgs,
-    {
-        let mut this = self.0.lock().unwrap();
-        this.events.push(match span_kind {
-            SpanKind::Nested => "enter_span_borrowed(nested)",
-            SpanKind::Detached => "enter_span_borrowed(detached)",
-        });
-        if this.details_enabled {
-            this.details.push(format!(
-                "enter_span_borrowed({:?}, {}, {parent_span_id:?}, {span_id:?}, {span_kind:?}, {})",
-                descriptor.message,
-                fmt_args(&args),
-                fmt_context(context)
-            ));
-        }
-    }
-}
-
-impl<Context> SharedHandler<Context> for Tracker where Context: ContextArgs {}
 
 impl BaseExternalHandler for Tracker {
     #[inline]
@@ -390,7 +239,7 @@ where
 {
     #[inline]
     fn log_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         span_id: Option<SpanId>,
@@ -413,7 +262,7 @@ where
 
     #[inline]
     fn new_span_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         parent_span_id: Option<SpanId>,
@@ -437,7 +286,7 @@ where
 
     #[inline]
     fn enter_span_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         parent_span_id: Option<SpanId>,
@@ -460,7 +309,7 @@ where
     }
 
     #[inline]
-    fn exit_span_external<Desc>(&mut self, descriptor: &Desc, span_id: SpanId, context: Context)
+    fn exit_span_external<Desc>(&self, descriptor: &Desc, span_id: SpanId, context: Context)
     where
         Desc: ExternalDescriptor,
     {
@@ -476,7 +325,7 @@ where
     }
 
     #[inline]
-    fn close_span_external<Desc>(&mut self, descriptor: &Desc, span_id: SpanId, context: Context)
+    fn close_span_external<Desc>(&self, descriptor: &Desc, span_id: SpanId, context: Context)
     where
         Desc: ExternalDescriptor,
     {
@@ -493,7 +342,7 @@ where
 
     #[inline]
     fn record_span_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         span_id: SpanId,
@@ -517,7 +366,7 @@ where
     #[expect(clippy::similar_names, reason = "better than alternatives")]
     #[inline]
     fn link_span_external<Desc>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         followed_span_id: SpanId,
         follower_span_id: SpanId,
@@ -538,38 +387,15 @@ where
 }
 
 #[inline]
-fn fmt_context<Context>(context: &Context) -> impl fmt::Display
-where
-    Context: ContextArgs,
-{
-    fmt::from_fn(|f| {
-        let num_args = context.num_args();
-        write!(f, "(")?;
-        if num_args > 0 {
-            context.debug_fmt_nth(f, 0).unwrap()?;
-            for i in 1..num_args {
-                write!(f, ", ")?;
-                context.debug_fmt_nth(f, i).unwrap()?;
-            }
-        }
-        write!(f, ")")?;
-        Ok(())
-    })
-}
-
-#[inline]
-fn fmt_args<'a, Args>(args: &Args) -> impl fmt::Display
-where
-    Args: DisplayableMixedArgs<'a>,
-{
+fn fmt_args(args: &(dyn '_ + DynLogArgs<'_>)) -> impl fmt::Display {
     fmt::from_fn(|f| {
         let num_args = args.num_args();
         write!(f, "(")?;
         if num_args > 0 {
-            args.display_fmt_nth(f, 0).unwrap()?;
+            args.dyn_display_fmt_nth(f, 0).unwrap()?;
             for i in 1..num_args {
                 write!(f, ", ")?;
-                args.display_fmt_nth(f, i).unwrap()?;
+                args.dyn_display_fmt_nth(f, i).unwrap()?;
             }
         }
         write!(f, ")")?;
@@ -609,6 +435,26 @@ where
     fmt::from_fn(|f| {
         write!(f, "(")?;
         args.visit(&mut Visitor(f, false));
+        write!(f, ")")?;
+        Ok(())
+    })
+}
+
+#[inline]
+fn fmt_context<Context>(context: &Context) -> impl fmt::Display
+where
+    Context: ContextArgs,
+{
+    fmt::from_fn(|f| {
+        let num_args = context.num_args();
+        write!(f, "(")?;
+        if num_args > 0 {
+            context.debug_fmt_nth(f, 0).unwrap()?;
+            for i in 1..num_args {
+                write!(f, ", ")?;
+                context.debug_fmt_nth(f, i).unwrap()?;
+            }
+        }
         write!(f, ")")?;
         Ok(())
     })

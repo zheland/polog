@@ -5,7 +5,7 @@ use core::cell::RefCell;
 use core::fmt;
 use std::thread_local;
 
-use polog::{Handler, SpanId};
+use polog::{Handler, Logger, SpanId};
 
 use crate::util::MaybeStaticStr;
 use crate::{
@@ -32,45 +32,51 @@ thread_local! {
 ///
 /// [`polog::Handler`]: polog::Handler
 /// [`tracing::Dispatch`]: tracing_0_1::Dispatch
-#[derive(Default, Debug)]
-pub struct TracingBridge<H> {
+#[derive(Debug)]
+pub struct TracingBridge<H>
+where
+    H: 'static + Send + Sync + Handler<()>,
+{
     /// The `polog` backend to forward to.
-    handler: H,
+    logger: Logger<H>,
 
     /// Subscriber state used by the `tracing::Subscriber` adapter.
     data: Data,
 }
 
-impl<H> TracingBridge<H> {
+impl<H> TracingBridge<H>
+where
+    H: 'static + Send + Sync + Handler<()>,
+{
     /// Creates a new bridge from `tracing` 0.1.x to `polog`.
     #[inline]
     #[must_use]
-    pub fn new(handler: H) -> Self {
+    pub fn new(logger: Logger<H>) -> Self {
         Self {
-            handler,
+            logger,
             data: Data::default(),
         }
     }
 
-    /// Returns a reference to the wrapped handler.
+    /// Returns a reference to the wrapped logger.
     #[inline]
     #[must_use]
-    pub const fn handler(&self) -> &H {
-        &self.handler
+    pub const fn logger(&self) -> &Logger<H> {
+        &self.logger
     }
 
-    /// Returns a mutable reference to the wrapped handler.
+    /// Returns a mutable reference to the wrapped logger.
     #[inline]
     #[must_use]
-    pub const fn handler_mut(&mut self) -> &mut H {
-        &mut self.handler
+    pub const fn logger_mut(&mut self) -> &mut Logger<H> {
+        &mut self.logger
     }
 
-    /// Consumes the middleware, returning the wrapped handler.
+    /// Consumes the middleware, returning the wrapped logger.
     #[inline]
     #[must_use]
-    pub fn into_handler(self) -> H {
-        self.handler
+    pub fn into_logger(self) -> Logger<H> {
+        self.logger
     }
 
     /// Consumes and registers this `TracingBridge` as the process-wide
@@ -85,7 +91,7 @@ impl<H> TracingBridge<H> {
     #[inline]
     pub fn try_install_global(self) -> Result<(), tracing_0_1::subscriber::SetGlobalDefaultError>
     where
-        H: Handler<()> + ExternalHandler<()>,
+        H: 'static + Send + Sync + Handler<()> + ExternalHandler<()>,
     {
         tracing_0_1::subscriber::set_global_default(self)
     }
@@ -140,7 +146,7 @@ struct EnterFrame {
 
 impl<H> tracing_0_1::Subscriber for TracingBridge<H>
 where
-    H: 'static + Handler<()> + ExternalHandler<()>,
+    H: 'static + Send + Sync + Handler<()> + ExternalHandler<()>,
 {
     #[inline]
     fn register_callsite(
@@ -161,7 +167,7 @@ where
 
     #[inline]
     fn enabled(&self, metadata: &tracing_0_1::Metadata<'_>) -> bool {
-        H::is_enabled_external(&self.handler, metadata)
+        H::is_enabled_external(self.logger.handler(), metadata)
     }
 
     #[inline]
@@ -171,7 +177,7 @@ where
 
     #[inline]
     fn new_span(&self, attributes: &tracing_0_1::span::Attributes<'_>) -> tracing_0_1::span::Id {
-        let span_id = self.handler.generate_span_id();
+        let span_id = self.logger.span_id_generator().generate();
         let subscriber_id = self.data.subscriber_id;
         let metadata = attributes.metadata();
 
@@ -186,7 +192,7 @@ where
         );
 
         H::new_span_external(
-            &mut self.handler.clone(),
+            self.logger.handler(),
             metadata,
             attributes,
             parent_span_id,
@@ -228,7 +234,7 @@ where
             }
         };
 
-        H::close_span_external(&mut self.handler.clone(), metadata, span_id, ());
+        H::close_span_external(self.logger.handler(), metadata, span_id, ());
 
         true
     }
@@ -242,7 +248,7 @@ where
         };
 
         let subscriber_id = self.data.subscriber_id;
-        let span_id = self.handler.generate_span_id();
+        let span_id = self.logger.span_id_generator().generate();
 
         ENTER_STACK.with(|cell| {
             cell.borrow_mut().push(EnterFrame {
@@ -254,7 +260,7 @@ where
         });
 
         H::enter_span_external(
-            &mut self.handler.clone(),
+            self.logger.handler(),
             metadata,
             &(),
             Some(parent_span_id),
@@ -287,7 +293,7 @@ where
             return;
         };
 
-        H::exit_span_external(&mut self.handler.clone(), frame.metadata, frame.span_id, ());
+        H::exit_span_external(self.logger.handler(), frame.metadata, frame.span_id, ());
     }
 
     // -----------------------------------------------------------------------
@@ -321,7 +327,7 @@ where
             })
             .unwrap_or(parent_span_id);
 
-        H::record_span_external(&mut self.handler.clone(), metadata, values, span_id, ());
+        H::record_span_external(self.logger.handler(), metadata, values, span_id, ());
     }
 
     #[expect(clippy::similar_names, reason = "better than alternatives")]
@@ -338,7 +344,7 @@ where
         };
 
         H::link_span_external(
-            &mut self.handler.clone(),
+            self.logger.handler(),
             metadata,
             followed_span_id,
             follower_span_id,
@@ -357,7 +363,7 @@ where
 
         let span_id = get_span_id_from_stack(subscriber_id, event.parent());
 
-        H::log_external(&mut self.handler.clone(), metadata, event, span_id, ());
+        H::log_external(self.logger.handler(), metadata, event, span_id, ());
     }
 
     // -----------------------------------------------------------------------
@@ -673,13 +679,15 @@ fn field_name(field: &tracing_0_1::field::Field) -> MaybeStaticStr<'_> {
 
 #[cfg(test)]
 mod tests {
+    use polog::Logger;
+
     use crate::bridges::tracing_0_1::TracingBridge;
 
     #[test]
     fn test_tracing_bridge_accessors() {
-        let mut enricher = TracingBridge::new(123);
-        assert_eq!(enricher.handler(), &123);
-        assert_eq!(enricher.handler_mut(), &123);
-        assert_eq!(enricher.into_handler(), 123);
+        let mut enricher = TracingBridge::new(Logger::new(polog::Discard));
+        assert_eq!(enricher.logger().handler(), &polog::Discard);
+        assert_eq!(enricher.logger_mut().handler(), &polog::Discard);
+        assert_eq!(enricher.into_logger().handler(), &polog::Discard);
     }
 }

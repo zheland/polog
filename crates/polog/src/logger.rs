@@ -24,9 +24,13 @@ use crate::Handler;
 /// context, not by requiring callers to construct one.
 ///
 /// [`Handler`]: crate::Handler
-pub struct Logger {
+pub struct Logger<
+    H: ?Sized + 'static + Send + Sync + Handler<()> = dyn 'static + Send + Sync + Handler<()>,
+> {
     #[cfg(feature = "alloc")]
-    shared: Arc<Shared<dyn 'static + Send + Sync + Handler<()>>>,
+    shared: Arc<Shared<H>>,
+    #[cfg(not(feature = "alloc"))]
+    _handler: PhantomData<H>,
     span: Span,
 }
 
@@ -66,7 +70,7 @@ impl Logger {
     #[cfg(feature = "alloc")]
     #[inline]
     #[must_use]
-    pub fn new<H>(handler: H) -> Self
+    pub fn new_erased<H>(handler: H) -> Self
     where
         H: 'static + Send + Sync + Handler<()>,
     {
@@ -86,13 +90,72 @@ impl Logger {
             },
         }
     }
+}
+
+impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
+    /// Creates a logger that emits to `handler`.
+    ///
+    /// The logger starts with no active span.
+    /// Every span descendant created from this logger shares one
+    /// `SpanIdGenerator`, so span IDs are unique within the handler tree.
+    #[cfg(feature = "alloc")]
+    #[inline]
+    #[must_use]
+    pub fn new(handler: H) -> Self
+    where
+        H: Sized,
+    {
+        // `Shared<H>` here is sized.
+        // The coercion to `Shared<dyn Handler>` happens through `Box`'s
+        // unsizing on the annotated `let`.
+        let shared: Arc<Shared<H>> = Arc::new(Shared {
+            span_id_generator: SpanIdGenerator::new(),
+            handler,
+        });
+
+        Self {
+            shared,
+            span: Span {
+                descriptor: None,
+                id: None,
+            },
+        }
+    }
+
+    /// Converts this logger to the type-erased form.
+    ///
+    /// The `Arc<Shared<H>>` is reused: the fat pointer's data part points at
+    /// the same allocation, and its metadata part is `H`'s `Handler` vtable.
+    /// No reallocation happens; only the `Logger` value itself (a stack
+    /// struct) is rebuilt.
+    #[cfg(feature = "alloc")]
+    #[inline]
+    #[must_use]
+    pub fn into_erased(self) -> Logger
+    where
+        H: Sized,
+    {
+        Logger {
+            // Coersion from `Arc<Shared<H>>` to `Arc<Shared<dyn Handler>>`.
+            shared: Arc::<Shared<H>>::clone(&self.shared),
+            span: self.span,
+        }
+    }
 
     /// Returns a shared reference to the underlying handler.
     #[cfg(feature = "alloc")]
     #[inline]
     #[must_use]
-    pub fn handler(&self) -> &(dyn 'static + Send + Sync + Handler<()>) {
+    pub fn handler(&self) -> &H {
         &self.shared.handler
+    }
+
+    /// Returns a shared reference to the underlying span id generator.
+    #[cfg(feature = "alloc")]
+    #[inline]
+    #[must_use]
+    pub fn span_id_generator(&self) -> &SpanIdGenerator {
+        &self.shared.span_id_generator
     }
 
     /// Returns the span ID, if any.
@@ -128,35 +191,13 @@ impl Logger {
         is_enabled
     }
 
-    /// Flushes any buffered records.
-    ///
-    /// The method may block and is intended for explicit, synchronous flushing.
-    #[inline]
-    pub fn flush_blocking(&self) {
-        #[cfg(feature = "alloc")]
-        self.shared.handler.flush_blocking();
-    }
-
-    /// Flushes any buffered records as part of a failure path.
-    ///
-    /// Called by [`LoggerExt::flush_and_panic`] and
-    /// [`LoggerExt::panic_if_critical`] immediately before
-    /// [`BaseHandler::panic`], and by user code from any cooperative failure
-    /// context: a panic hook, an `atexit` callback, or a dedicated thread to
-    /// which a signal has been routed for handling outside the signal handler.
-    #[inline]
-    pub fn flush_on_panic(&self) {
-        #[cfg(feature = "alloc")]
-        self.shared.handler.flush_on_panic();
-    }
-
     /// Emits an event with the given structured arguments.
     ///
     /// Callers must first call [`LoggerExt::is_enabled`].
     /// This method does not call [`Handler::is_enabled`] and does not
     /// re-check whether the event is enabled.
     #[inline]
-    pub fn log<'b, Args>(&mut self, descriptor: &'static Descriptor, args: &mut Args)
+    pub fn log<'b, Args>(&self, descriptor: &'static Descriptor, args: &mut Args)
     where
         Args: DynLogArgs<'b>,
     {
@@ -204,6 +245,55 @@ impl Logger {
         }
     }
 
+    /// Returns a logger that does not carry the current span.
+    ///
+    /// The returned logger shares the handler and span-ID generator with `self`
+    /// through one `Arc` reference-count bump.
+    /// Its span is reset: [`span_id`] and [`span_descriptor`] both return
+    /// `None`, and dropping it does not emit an `exit_span`.
+    ///
+    /// Use this when a task or thread needs a logger but must not inherit the
+    /// current span.
+    ///
+    /// Because the returned logger carries no span, dropping it never emits
+    /// `exit_span`, and the original logger's span is unaffected.
+    ///
+    /// [`span_id`]: Self::span_id
+    /// [`span_descriptor`]: Self::span_descriptor
+    #[inline]
+    #[must_use]
+    pub fn to_logger_without_span(&self) -> Self {
+        Self {
+            shared: Arc::clone(&self.shared),
+            span: Span {
+                descriptor: None,
+                id: None,
+            },
+        }
+    }
+
+    /// Flushes any buffered records.
+    ///
+    /// The method may block and is intended for explicit, synchronous flushing.
+    #[inline]
+    pub fn flush_blocking(&self) {
+        #[cfg(feature = "alloc")]
+        self.shared.handler.flush_blocking();
+    }
+
+    /// Flushes any buffered records as part of a failure path.
+    ///
+    /// Called by [`LoggerExt::flush_and_panic`] and
+    /// [`LoggerExt::panic_if_critical`] immediately before
+    /// [`BaseHandler::panic`], and by user code from any cooperative failure
+    /// context: a panic hook, an `atexit` callback, or a dedicated thread to
+    /// which a signal has been routed for handling outside the signal handler.
+    #[inline]
+    pub fn flush_on_panic(&self) {
+        #[cfg(feature = "alloc")]
+        self.shared.handler.flush_on_panic();
+    }
+
     /// Logs a critical event and panics unconditionally.
     ///
     /// Flushes buffered records with [`BaseHandler::flush_on_panic`] before
@@ -214,7 +304,7 @@ impl Logger {
     /// Always panics.
     #[inline]
     #[track_caller]
-    pub fn flush_and_panic(&mut self, descriptor: &'static Descriptor) -> ! {
+    pub fn flush_and_panic(&self, descriptor: &'static Descriptor) -> ! {
         // Ensure buffered fatal logs are written.
         self.shared.handler.flush_on_panic();
         self.shared.handler.panic(descriptor, self.span.id)
@@ -235,7 +325,7 @@ impl Logger {
     ///   logger.should_panic_on_bug(descriptor)`.
     #[inline]
     #[track_caller]
-    pub fn panic_if_critical(&mut self, descriptor: &'static Descriptor) {
+    pub fn panic_if_critical(&self, descriptor: &'static Descriptor) {
         if descriptor.level == Level::Fatal
             || (descriptor.level == Level::Bug
                 && self
@@ -248,7 +338,7 @@ impl Logger {
     }
 }
 
-impl Drop for Logger {
+impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Drop for Logger<H> {
     #[inline]
     fn drop(&mut self) {
         #[cfg(feature = "alloc")]
@@ -260,16 +350,23 @@ impl Drop for Logger {
     }
 }
 
-impl fmt::Debug for Logger {
+impl<H: ?Sized + 'static + Send + Sync + Handler<()>> fmt::Debug for Logger<H> {
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut f = f.debug_struct("Logger");
+        f.debug_struct("Logger")
+            .field("shared", &self.shared)
+            .field("span", &self.span)
+            .finish()
+    }
+}
+
+impl<H: ?Sized + 'static + Send + Sync + Handler<()>> fmt::Debug for Shared<H> {
+    #[inline]
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut f = f.debug_struct("Shared");
+        let &mut _ = f.field("span_id_generator", &self.span_id_generator);
         #[cfg(feature = "alloc")]
-        let &mut _ = f.field(
-            "handler",
-            &fmt::from_fn(|f| self.shared.handler.debug_fmt(f)),
-        );
-        let &mut _ = f.field("span", &self.span);
+        let &mut _ = f.field("handler", &fmt::from_fn(|f| self.handler.debug_fmt(f)));
         f.finish()
     }
 }

@@ -19,6 +19,6 @@ fn choose_descriptor_dynamically(logger: &mut Logger, kind: usize) {
 
 #[test]
 fn test_choose_descriptor_dynamically() {
-    choose_descriptor_dynamically(&mut Logger::new(AcceptAll), 0);
-    choose_descriptor_dynamically(&mut Logger::new(AcceptAll), 1);
+    choose_descriptor_dynamically(&mut Logger::new_erased(AcceptAll), 0);
+    choose_descriptor_dynamically(&mut Logger::new_erased(AcceptAll), 1);
 }

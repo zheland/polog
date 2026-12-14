@@ -2,10 +2,10 @@
 #![allow(unused_crate_dependencies, reason = "okay in tests")]
 #![expect(clippy::unwrap_used, reason = "okay in tests")]
 
-use core::any::type_name;
-use std::sync::Arc;
-
-use polog::{ContextArgs, DynDisplayableMixedArgs, Logger, PollInstrument, SharedHandler};
+use polog::{
+    Args, ContextArgs, DynDisplayableArgs, DynLogArgs, Handler, Logger, PollInstrument,
+    SharedDisplayableArgsSlot,
+};
 use polog_test_helpers::producers;
 
 enum RawEvent {
@@ -17,7 +17,6 @@ enum RawEvent {
         info: RawEventInfo,
         parent_span_id: Option<polog::SpanId>,
         span_id: polog::SpanId,
-        span_kind: polog::SpanKind,
     },
     Exit {
         span_id: polog::SpanId,
@@ -35,9 +34,7 @@ enum RawEvent {
 
 struct RawEventInfo {
     pub descriptor: &'static polog::Descriptor,
-    pub raw_args_type: String,
-    pub raw_args_sendable_type: String,
-    pub args: Box<dyn 'static + Send + DynDisplayableMixedArgs<'static>>,
+    pub args: SharedDisplayableArgsSlot,
 }
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
@@ -50,7 +47,6 @@ enum Event {
         info: EventInfo,
         parent_span_id: Option<polog::SpanId>,
         span_id: polog::SpanId,
-        span_kind: polog::SpanKind,
     },
     Exit {
         span_id: polog::SpanId,
@@ -74,20 +70,11 @@ struct EventInfo {
     pub level: polog::Level,
     pub message: &'static str,
     pub param_names: &'static [&'static str],
-    pub raw_args_type: String,
-    pub raw_args_sendable_type: String,
     pub formatted_args: Vec<String>,
 }
 
 impl From<RawEventInfo> for EventInfo {
-    fn from(
-        RawEventInfo {
-            descriptor,
-            raw_args_type,
-            raw_args_sendable_type,
-            args,
-        }: RawEventInfo,
-    ) -> Self {
+    fn from(RawEventInfo { descriptor, args }: RawEventInfo) -> Self {
         let polog::Descriptor {
             kind: _,
             location,
@@ -112,8 +99,6 @@ impl From<RawEventInfo> for EventInfo {
             level: *level,
             message,
             param_names,
-            raw_args_type,
-            raw_args_sendable_type,
             formatted_args,
         }
     }
@@ -131,12 +116,10 @@ impl From<RawEvent> for Event {
                 info,
                 parent_span_id,
                 span_id,
-                span_kind,
             } => Self::Enter {
                 info: info.into(),
                 parent_span_id,
                 span_id,
-                span_kind,
             },
             RawEvent::Exit { span_id } => Self::Exit { span_id },
             RawEvent::EnterPoll { span_id } => Self::EnterPoll { span_id },
@@ -147,42 +130,78 @@ impl From<RawEvent> for Event {
 }
 
 #[derive(Clone, Debug)]
-struct OffThreadLogger(
-    tokio::sync::mpsc::UnboundedSender<RawEvent>,
-    Arc<polog::SpanIdGenerator>,
-);
+struct OffThreadHandler(tokio::sync::mpsc::UnboundedSender<RawEvent>);
 
-impl OffThreadLogger {
+impl OffThreadHandler {
     #[inline]
     #[must_use]
-    fn new(tx: tokio::sync::mpsc::UnboundedSender<RawEvent>) -> Self {
-        Self(tx, Arc::new(polog::SpanIdGenerator::new()))
+    const fn new(tx: tokio::sync::mpsc::UnboundedSender<RawEvent>) -> Self {
+        Self(tx)
     }
 }
 
-impl polog::BaseHandler for OffThreadLogger {
+impl polog::BaseHandler for OffThreadHandler {
     #[inline]
-    fn span_id_generator(&self) -> polog::SpanId {
-        self.1.generate()
-    }
+    fn flush_blocking(&self) {}
 
     #[inline]
-    fn flush_blocking(&mut self) {}
-
-    #[inline]
-    fn flush_on_panic(&mut self) {}
+    fn flush_on_panic(&self) {}
 }
 
-impl<Context> polog::Handler<Context> for OffThreadLogger
+impl<Context> Handler<Context> for OffThreadHandler
 where
     Context: ContextArgs,
 {
     #[inline]
+    fn is_enabled(&self, _descriptor: &'static polog::Descriptor, _context: &Context) -> bool {
+        true
+    }
+
+    #[inline]
+    fn log(
+        &self,
+        descriptor: &'static polog::Descriptor,
+        args: &mut (dyn '_ + DynLogArgs<'_>),
+        span_id: Option<polog::SpanId>,
+        _context: Context,
+    ) {
+        self.0
+            .send(RawEvent::Log {
+                info: RawEventInfo {
+                    descriptor,
+                    args: args.take_shared_displayable_args(),
+                },
+                span_id,
+            })
+            .unwrap();
+    }
+
+    #[inline]
+    fn enter_span(
+        &self,
+        descriptor: &'static polog::Descriptor,
+        args: &mut (dyn '_ + DynLogArgs<'_>),
+        parent_span_id: Option<polog::SpanId>,
+        span_id: polog::SpanId,
+        _context: Context,
+    ) {
+        self.0
+            .send(RawEvent::Enter {
+                info: RawEventInfo {
+                    descriptor,
+                    args: args.take_shared_displayable_args(),
+                },
+                parent_span_id,
+                span_id,
+            })
+            .unwrap();
+    }
+
+    #[inline]
     fn exit_span(
-        &mut self,
+        &self,
         _descriptor: &'static polog::Descriptor,
         span_id: polog::SpanId,
-        _span_kind: polog::SpanKind,
         _context: Context,
     ) {
         self.0.send(RawEvent::Exit { span_id }).unwrap();
@@ -190,7 +209,7 @@ where
 
     #[inline]
     fn enter_poll_span(
-        &mut self,
+        &self,
         _descriptor: &'static polog::Descriptor,
         span_id: polog::SpanId,
         _context: Context,
@@ -200,7 +219,7 @@ where
 
     #[inline]
     fn pending_poll_span(
-        &mut self,
+        &self,
         _descriptor: &'static polog::Descriptor,
         span_id: polog::SpanId,
         _context: Context,
@@ -210,7 +229,7 @@ where
 
     #[inline]
     fn ready_poll_span(
-        &mut self,
+        &self,
         _descriptor: &'static polog::Descriptor,
         span_id: polog::SpanId,
         _context: Context,
@@ -219,126 +238,6 @@ where
     }
 }
 
-impl<Context> polog::Handler<Context> for OffThreadLogger
-where
-    Context: ContextArgs,
-{
-    type EnrichedContext = Context;
-
-    #[inline]
-    fn try_enable(
-        &self,
-        _descriptor: &'static polog::Descriptor,
-        context: Context,
-    ) -> Option<Self::EnrichedContext> {
-        Some(context)
-    }
-
-    #[inline]
-    fn log<'a, Args>(
-        &mut self,
-        descriptor: &'static polog::Descriptor,
-        args: Args,
-        span_id: Option<polog::SpanId>,
-        _context: Context,
-    ) where
-        Args: polog::LogArgs<'a>,
-    {
-        self.0
-            .send(RawEvent::Log {
-                info: RawEventInfo {
-                    descriptor,
-                    raw_args_type: type_name::<Args>().replace("polog::args::Arg", "@"),
-                    raw_args_sendable_type: type_name::<Args::Sendable>()
-                        .replace("polog::args::Arg", "@"),
-                    args: Box::new(args.into_sendable()),
-                },
-                span_id,
-            })
-            .unwrap();
-    }
-
-    #[inline]
-    fn enter_span<'a, Args>(
-        &mut self,
-        descriptor: &'static polog::Descriptor,
-        args: Args,
-        parent_span_id: Option<polog::SpanId>,
-        span_id: polog::SpanId,
-        span_kind: polog::SpanKind,
-        _context: Context,
-    ) where
-        Args: polog::LogArgs<'a>,
-    {
-        self.0
-            .send(RawEvent::Enter {
-                info: RawEventInfo {
-                    descriptor,
-                    raw_args_type: type_name::<Args>().replace("polog::args::Arg", "@"),
-                    raw_args_sendable_type: type_name::<Args::Sendable>()
-                        .replace("polog::args::Arg", "@"),
-                    args: Box::new(args.into_sendable()),
-                },
-                parent_span_id,
-                span_id,
-                span_kind,
-            })
-            .unwrap();
-    }
-
-    #[inline]
-    fn log_static<Args>(
-        &mut self,
-        descriptor: &'static polog::Descriptor,
-        args: Args,
-        span_id: Option<polog::SpanId>,
-        _context: Self::EnrichedContext,
-    ) where
-        Args: polog::StaticLogArgs,
-    {
-        self.0
-            .send(RawEvent::Log {
-                info: RawEventInfo {
-                    descriptor,
-                    raw_args_type: type_name::<Args>().replace("polog::args::Arg", "@"),
-                    raw_args_sendable_type: type_name::<Args>().replace("polog::args::Arg", "@"),
-                    args: Box::new(args),
-                },
-                span_id,
-            })
-            .unwrap();
-    }
-
-    #[inline]
-    fn enter_span_static<Args>(
-        &mut self,
-        descriptor: &'static polog::Descriptor,
-        args: Args,
-        parent_span_id: Option<polog::SpanId>,
-        span_id: polog::SpanId,
-        span_kind: polog::SpanKind,
-        _context: Self::EnrichedContext,
-    ) where
-        Args: polog::StaticLogArgs,
-    {
-        self.0
-            .send(RawEvent::Enter {
-                info: RawEventInfo {
-                    descriptor,
-                    raw_args_type: type_name::<Args>().replace("polog::args::Arg", "@"),
-                    raw_args_sendable_type: type_name::<Args>().replace("polog::args::Arg", "@"),
-                    args: Box::new(args),
-                },
-                parent_span_id,
-                span_id,
-                span_kind,
-            })
-            .unwrap();
-    }
-}
-
-impl<Context> SharedHandler<Context> for OffThreadLogger where Context: ContextArgs {}
-
 #[expect(
     clippy::too_many_lines,
     reason = "better to keep within a single function"
@@ -346,11 +245,11 @@ impl<Context> SharedHandler<Context> for OffThreadLogger where Context: ContextA
 #[test]
 fn test_async_logger_log() {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let mut logger = OffThreadLogger::new(tx);
+    let logger = Logger::new(OffThreadHandler::new(tx));
     let file = producers::FILE;
     let base_line = producers::PRODUCE_LOGS_BASE_LINE;
     let handle = std::thread::spawn(move || {
-        producers::produce_logs(&mut logger, polog::Level::Error);
+        producers::produce_logs(&logger, polog::Level::Error);
     });
 
     assert_eq!(
@@ -363,8 +262,6 @@ fn test_async_logger_log() {
                 level: polog::Level::Error,
                 message: "Oh no!",
                 param_names: &["not", "STATIC_VALUE"],
-                raw_args_type: "(@<&str>, @<&str>)".to_owned(),
-                raw_args_sendable_type: "(@<&str>, @<&str>)".to_owned(),
                 formatted_args: vec!["again".to_owned(), "static".to_owned()]
             },
             span_id: None
@@ -381,9 +278,6 @@ fn test_async_logger_log() {
                 level: polog::Level::Warn,
                 message: "Sigh!",
                 param_names: &["temp"],
-                raw_args_type: "(@<polog::send::wrappers::Temporary<&str>>,)".to_owned(),
-                raw_args_sendable_type:
-                    "(@<polog::send::wrappers::AlreadySendable<alloc::string::String>>,)".to_owned(),
                 formatted_args: vec!["l1".to_owned()]
             },
             span_id: None
@@ -400,9 +294,6 @@ fn test_async_logger_log() {
                 level: polog::Level::Info,
                 message: "Ok!",
                 param_names: &["number", "STATIC_VALUE"],
-                raw_args_type: "(@<i32>, @<polog::fmt::wrappers::ViaDebug<&str>>)".to_owned(),
-                raw_args_sendable_type: "(@<i32>, @<polog::fmt::wrappers::ViaDebug<&str>>)"
-                    .to_owned(),
                 formatted_args: vec!["123".to_owned(), "\"static\"".to_owned()]
             },
             span_id: None
@@ -419,12 +310,6 @@ fn test_async_logger_log() {
                 level: polog::Level::Debug,
                 message: "I see!",
                 param_names: &["display", "debug"],
-                raw_args_type: "(@<polog::fmt::wrappers::ViaDisplay<i32>>, \
-                                @<polog::fmt::wrappers::ViaAltDebug<&[i32; 3]>>)"
-                    .to_owned(),
-                raw_args_sendable_type: "(@<polog::fmt::wrappers::ViaDisplay<i32>>, \
-                                         @<polog::fmt::wrappers::ViaAltDebug<[i32; 3]>>)"
-                    .to_owned(),
                 formatted_args: vec!["123".to_owned(), "[\n    1,\n    2,\n    3,\n]".to_owned()]
             },
             span_id: None
@@ -444,34 +329,6 @@ fn test_async_logger_log() {
                     "custom1", "custom2", "number", "complex", "arg5", "arg6", "arg7", "arg8",
                     "arg9", "arg10", "arg11", "arg12", "arg13", "arg14", "arg15", "arg16",
                 ],
-                raw_args_type: "(\
-                    (\
-                        @<polog::send::wrappers::AlreadySendable<polog::fmt::wrappers::ViaDebug<\
-                            polog_test_helpers::producers::produce_logs::Custom<i32>\
-                        >>>, \
-                        @<polog::send::wrappers::Stringifiable<polog::fmt::wrappers::ViaDebug<\
-                            polog_test_helpers::producers::produce_logs::Custom<&str>\
-                        >>>, \
-                        @<f64>, \
-                        @<polog::send::wrappers::Stringifiable<core::fmt::Arguments<'_>>>, \
-                        @<i32>, @<i32>, @<i32>, @<i32>, @<i32>, @<i32>, @<i32>, @<i32>\
-                    ), \
-                    @<i32>, @<i32>, @<i32>, @<i32>\
-                )"
-                .to_owned(),
-                raw_args_sendable_type: "(\
-                    (\
-                        @<polog::send::wrappers::AlreadySendable<polog::fmt::wrappers::ViaDebug<\
-                            polog_test_helpers::producers::produce_logs::Custom<i32>\
-                        >>>, \
-                        @<alloc::string::String>, \
-                        @<f64>, \
-                        @<alloc::string::String>, \
-                        @<i32>, @<i32>, @<i32>, @<i32>, @<i32>, @<i32>, @<i32>, @<i32>\
-                    ), \
-                    @<i32>, @<i32>, @<i32>, @<i32>\
-                )"
-                .to_owned(),
                 formatted_args: vec![
                     "Custom(1, 2, 3, 4, 5, 6)".to_owned(),
                     "Custom(\"l1\", \"l2\", \"l1\", \"l2\", \"l1\", \"l2\")".to_owned(),
@@ -548,8 +405,8 @@ fn test_async_logger_log() {
 #[test]
 fn test_async_logger_span() {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let mut logger = OffThreadLogger::new(tx);
-    let handle = std::thread::spawn(move || producers::produce_spanned_logs(&mut logger));
+    let logger = Logger::new(OffThreadHandler::new(tx));
+    let handle = std::thread::spawn(move || producers::produce_spanned_logs(&logger));
 
     assert!(matches!(
         Event::from(rx.blocking_recv().unwrap()),
@@ -573,7 +430,6 @@ fn test_async_logger_span() {
             },
             parent_span_id: None,
             span_id,
-            span_kind: polog::SpanKind::Nested,
         } if span_id.0.get() == 1
     ));
 
@@ -599,7 +455,6 @@ fn test_async_logger_span() {
             },
             parent_span_id,
             span_id,
-            span_kind: polog::SpanKind::Detached,
         } if parent_span_id.unwrap().0.get() == 1 && span_id.0.get() == 2
     ));
 
@@ -613,7 +468,6 @@ fn test_async_logger_span() {
             },
             parent_span_id,
             span_id,
-            span_kind: polog::SpanKind::Detached,
         } if parent_span_id.unwrap().0.get() == 1 && span_id.0.get() == 3
     ));
 
@@ -627,7 +481,6 @@ fn test_async_logger_span() {
             },
             parent_span_id,
             span_id,
-            span_kind: polog::SpanKind::Nested,
         } if parent_span_id.unwrap().0.get() == 3 && span_id.0.get() == 4
     ));
 
@@ -660,7 +513,6 @@ fn test_async_logger_span() {
             },
             parent_span_id,
             span_id,
-            span_kind: polog::SpanKind::Nested,
         } if parent_span_id.unwrap().0.get() == 2 && span_id.0.get() == 5
     ));
 
@@ -707,7 +559,6 @@ fn test_async_logger_span() {
             },
             parent_span_id,
             span_id,
-            span_kind: polog::SpanKind::Nested,
         } if parent_span_id.unwrap().0.get() == 1 && span_id.0.get() == 6
     ));
 
@@ -721,7 +572,6 @@ fn test_async_logger_span() {
             },
             parent_span_id,
             span_id,
-            span_kind: polog::SpanKind::Nested,
         } if parent_span_id.unwrap().0.get() == 6 && span_id.0.get() == 7
     ));
 
@@ -768,21 +618,21 @@ fn test_async_logger_span() {
 )]
 #[tokio::test]
 async fn test_async_logger_async() {
-    async fn func1<L>(mut logger: L)
+    async fn func1<H>(mut logger: Logger<H>)
     where
-        L: Logger,
+        H: ?Sized + 'static + Send + Sync + Handler<()>,
     {
         let mut logger = polog::info_span!(&mut logger, "Fn func1."; qwe = "asd");
         polog::error!(&mut logger, "Some error!"; 2 * 3);
-        let deferred = polog::deferred_info_span!(&mut logger, "Polled");
+        let deferred = polog::info_span!(&mut logger, "Polled");
         let task1 = tokio::task::spawn(func2.poll_instrument(deferred));
         task1.await.unwrap();
         polog::info!(&mut logger, "Some info!"; 2 * 3);
     }
 
-    async fn func2<L>(mut logger: L)
+    async fn func2<H>(mut logger: Logger<H>)
     where
-        L: Logger,
+        H: ?Sized + 'static + Send + Sync + Handler<()>,
     {
         polog::warn!(&mut logger, "Some warn!"; 3 * 4);
         tokio::task::yield_now().await;
@@ -790,7 +640,7 @@ async fn test_async_logger_async() {
     }
 
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let logger = OffThreadLogger::new(tx);
+    let logger = Logger::new(OffThreadHandler::new(tx));
     let _handle = tokio::task::spawn(func1(logger));
 
     assert!(matches!(
@@ -803,7 +653,6 @@ async fn test_async_logger_async() {
             },
             parent_span_id,
             span_id,
-            span_kind: polog::SpanKind::Nested,
         } if parent_span_id.is_none() && span_id.0.get() == 1
     ));
 
@@ -829,7 +678,6 @@ async fn test_async_logger_async() {
             },
             parent_span_id,
             span_id,
-            span_kind: polog::SpanKind::Detached,
         } if parent_span_id.unwrap().0.get() == 1 && span_id.0.get() == 2
     ));
 

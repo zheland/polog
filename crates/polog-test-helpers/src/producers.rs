@@ -1,13 +1,16 @@
 use core::hint::black_box;
 use std::sync::{Arc, Barrier};
 
-use polog::Logger;
+use polog::{Handler, Logger};
 
 pub const FILE: &str = file!();
 pub const PRODUCE_LOGS_BASE_LINE: u32 = 25;
 
 #[inline]
-pub fn produce_logs(logger: &mut Logger, custom_level: polog::Level) {
+pub fn produce_logs<H>(logger: &Logger<H>, custom_level: polog::Level)
+where
+    H: ?Sized + 'static + Send + Sync + Handler<()>,
+{
     #[derive(Debug)]
     struct Custom<T>(T, T, T, T, T, T);
 
@@ -71,7 +74,10 @@ pub fn produce_logs(logger: &mut Logger, custom_level: polog::Level) {
 
 #[expect(clippy::unwrap_used, reason = "okay in tests")]
 #[inline]
-pub fn produce_spanned_logs(logger: &mut Logger) {
+pub fn produce_spanned_logs<H>(logger: &Logger<H>)
+where
+    H: ?Sized + 'static + Send + Sync + Handler<()>,
+{
     polog::error!(logger, "Some error!"; 2 * 3);
     let mut logger = polog::info_span!(logger, "Info span."; qwe = "asd");
     polog::warn!(&mut logger, "Some warn!"; 3 * 4);

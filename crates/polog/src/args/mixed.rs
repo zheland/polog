@@ -4,8 +4,9 @@
 //! values.
 
 use core::any::{Any, TypeId};
-use core::error::Error;
-use core::fmt::{self, Debug, Display};
+use core::fmt;
+
+use crate::{Arg, DynArg};
 
 /// Trait for heterogeneous tuples that can be inspected by absolute index.
 ///
@@ -19,7 +20,7 @@ use core::fmt::{self, Debug, Display};
 /// Rust does not support variadic tuples, so nested tuples up to 12 elements
 /// are used as a reasonable compromise for common use cases and compile-time
 /// performance.
-pub trait MixedArgs {
+pub trait Args {
     /// Total number of leaf [`Arg`] values in this (potentially nested) tuple.
     fn num_args(&self) -> usize;
 
@@ -31,7 +32,7 @@ pub trait MixedArgs {
 
     /// Returns static type metadata (type name, size, alignment, and
     /// [`TypeId`]) for the leaf at absolute position `index`.
-    /// Unlike [`MixedArgs::nth_arg_type_metadata`], this also includes the
+    /// Unlike [`Args::nth_arg_type_metadata`], this also includes the
     ///
     /// [`TypeId`], which allows later downcasting.
     ///
@@ -48,11 +49,11 @@ pub trait MixedArgs {
         Self: 'static;
 }
 
-/// Builder for [`MixedArgs`] tuples.
+/// Builder for [`Args`] tuples.
 ///
 /// Appends values to a heterogeneous argument tuple while preserving the
 /// nesting scheme used to support more than 12 arguments.
-pub trait MixedArgsBuilder: MixedArgs {
+pub trait ArgsBuilder: Args {
     /// The type of the heterogeneous tuple obtained by appending one more
     /// [`Arg<T>`] leaf to `Self`.
     ///
@@ -65,7 +66,7 @@ pub trait MixedArgsBuilder: MixedArgs {
     /// new nesting level is created: the resulting type is the 2-tuple
     /// `(Self, Arg<T>)`, which wraps the original 12 elements inside a nested
     /// group.
-    type WithArg<T>: MixedArgsBuilder;
+    type WithArg<T>: ArgsBuilder;
 
     /// Consumes `self` and returns a new tuple with the given value wrapped in
     /// [`Arg`] and appended to the argument list.
@@ -78,21 +79,21 @@ pub trait MixedArgsBuilder: MixedArgs {
     ///   layer. This is the mechanism by which argument lists longer than 12
     ///   elements are represented.
     ///
-    /// [`WithArg`]: MixedArgsBuilder::WithArg
+    /// [`WithArg`]: ArgsBuilder::WithArg
     fn with_arg<T>(self, arg: T) -> Self::WithArg<T>;
 }
 
 /// Access the `n`-th leaf of a heterogeneous tuple as `&T` or `&mut T`
 /// (typically a trait object such as `&dyn Display`).
 ///
-/// Where [`MixedArgs`] works with concrete types, `DynMixedArgs<T>` erases to
+/// Where [`Args`] works with concrete types, `DynArgs<T>` erases to
 /// a single trait `T`. This is useful when the concrete tuple type is no longer
 /// known but its behavior through `T` is.
 ///
 /// Requires [`DynArg`] to be implemented for each leaf type and the target
 /// trait object type (e.g.
 /// `impl<'a, T> DynArg<dyn Display + 'a> for T where T: 'a + Display`).
-pub trait DynMixedArgs<T>: MixedArgs
+pub trait DynArgs<T>: Args
 where
     T: ?Sized,
 {
@@ -102,24 +103,24 @@ where
     fn nth_dyn(&self, index: usize) -> Option<&T>;
 }
 
-/// Builder for [`DynMixedArgs`] tuples.
+/// Builder for [`DynArgs`] tuples.
 ///
-/// This is the type-erased counterpart of [`MixedArgsBuilder`]. It appends a
+/// This is the type-erased counterpart of [`ArgsBuilder`]. It appends a
 /// value `U` that can be viewed as `T` via [`DynArg<T>`].
-pub trait DynMixedArgsBuilder<T>: MixedArgsBuilder + DynMixedArgs<T>
+pub trait DynArgsBuilder<T>: ArgsBuilder + DynArgs<T>
 where
     T: ?Sized,
 {
     /// The type obtained by appending one more [`Arg<U>`] leaf to `Self`.
     ///
-    /// The nesting behavior matches [`MixedArgsBuilder::WithArg`].
-    type WithDynArg<U>: DynMixedArgsBuilder<T>
+    /// The nesting behavior matches [`ArgsBuilder::WithArg`].
+    type WithDynArg<U>: DynArgsBuilder<T>
     where
         U: DynArg<T>;
 
     /// Consumes `self` and appends `arg` wrapped in [`Arg`].
     ///
-    /// The nesting behavior matches [`MixedArgsBuilder::with_arg`].
+    /// The nesting behavior matches [`ArgsBuilder::with_arg`].
     fn with_dyn_arg<U>(self, arg: U) -> Self::WithDynArg<U>
     where
         U: DynArg<T>;
@@ -129,7 +130,7 @@ where
 ///
 /// This trait is implemented for tuples whose leaves can be viewed as
 /// `dyn Display`.
-pub trait DynDisplayableMixedArgs<'a>: DynMixedArgs<dyn 'a + Display> {
+pub trait DynDisplayableArgs<'a>: DynArgs<dyn 'a + fmt::Display> {
     /// Formats the `index`-th leaf into `writer` via [`Display`].
     ///
     /// Returns:
@@ -148,7 +149,7 @@ pub trait DynDisplayableMixedArgs<'a>: DynMixedArgs<dyn 'a + Display> {
 ///
 /// This trait is implemented for tuples whose leaves can be viewed as
 /// `dyn Debug`.
-pub trait DynDebuggableMixedArgs<'a>: DynMixedArgs<dyn 'a + Debug> {
+pub trait DynDebuggableArgs<'a>: DynArgs<dyn 'a + fmt::Debug> {
     /// Formats the `index`-th leaf into `writer` via [`Debug`].
     ///
     /// Returns:
@@ -166,11 +167,11 @@ pub trait DynDebuggableMixedArgs<'a>: DynMixedArgs<dyn 'a + Debug> {
 /// Monomorphised formatting of the `n`-th leaf via [`Debug`].
 ///
 /// This is the synchronous, statically dispatched counterpart of
-/// [`DynDebuggableMixedArgs`].
+/// [`DynDebuggableArgs`].
 /// No trait object is created.
 /// The compiler inlines the concrete [`Debug`] implementation for the leaf at
 /// the known index.
-pub trait DebuggableMixedArgs<'a>: DynDebuggableMixedArgs<'a> {
+pub trait DebuggableArgs<'a>: DynDebuggableArgs<'a> {
     /// Formats the `index`-th leaf into `writer` via [`Debug`].
     ///
     /// Returns:
@@ -184,54 +185,26 @@ pub trait DebuggableMixedArgs<'a>: DynDebuggableMixedArgs<'a> {
         W: fmt::Write;
 }
 
-/// Builder for [`DebuggableMixedArgs`] tuples.
+/// Builder for [`DebuggableArgs`] tuples.
 ///
 /// Appends values that implement [`Debug`] and keeps both the type-erased and
 /// monomorphised formatting paths available.
-pub trait DebuggableMixedArgsBuilder<'a>:
-    DynMixedArgsBuilder<dyn 'a + Debug> + DebuggableMixedArgs<'a>
+pub trait DebuggableArgsBuilder<'a>:
+    DynArgsBuilder<dyn 'a + fmt::Debug> + DebuggableArgs<'a>
 {
     /// The type obtained by appending one more [`Arg<T>`] leaf to `Self`.
     ///
-    /// The nesting behavior matches [`MixedArgsBuilder::WithArg`].
-    type WithDebuggableArg<T>: DebuggableMixedArgsBuilder<'a>
+    /// The nesting behavior matches [`ArgsBuilder::WithArg`].
+    type WithDebuggableArg<T>: DebuggableArgsBuilder<'a>
     where
-        T: 'a + Debug;
+        T: 'a + fmt::Debug;
 
     /// Consumes `self` and appends `arg` wrapped in [`Arg`].
     ///
-    /// The nesting behavior matches [`MixedArgsBuilder::with_arg`].
+    /// The nesting behavior matches [`ArgsBuilder::with_arg`].
     fn with_debuggable_arg<T>(self, arg: T) -> Self::WithDebuggableArg<T>
     where
-        T: 'a + Debug;
-}
-
-/// A newtype wrapper that marks a value as a leaf within a heterogeneous
-/// argument tuple.
-///
-/// Wrapping every value in `Arg` prevents conflicting trait implementations
-/// (e.g. a tuple `(i32, i32)` would collide with blanket impls for tuples) and
-/// makes the boundary between a leaf value and a nested sub-tuple explicit.
-///
-/// `Arg<T>` implements the relevant argument traits (for example
-/// [`MixedArgsBuilder`], [`DynMixedArgsBuilder`], and
-/// [`DebuggableMixedArgsBuilder`]) so that a nested tuple like `(Arg(A),
-/// (Arg(B), ((),), Arg(C)))` behaves as a flat list of three arguments.
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default)]
-#[repr(transparent)]
-pub struct Arg<T>(
-    /// The wrapped value.
-    pub T,
-);
-
-/// Enables a leaf value (inside [`Arg`]) to be viewed as `&T`, where `T` is
-/// typically a trait object such as `dyn Display`.
-pub trait DynArg<T>
-where
-    T: ?Sized,
-{
-    /// Returns `self` as `&T`.
-    fn as_dyn(&self) -> &T;
+        T: 'a + fmt::Debug;
 }
 
 /// Metadata for a leaf argument's concrete type.
@@ -251,7 +224,7 @@ pub struct TypeMetadata {
 ///
 /// This includes the type name, size, alignment, and [`TypeId`], allowing
 /// callers to downcast a `&dyn Any` obtained via
-/// [`MixedArgs::nth_arg_as_dyn_any`] back to the concrete leaf type.
+/// [`Args::nth_arg_as_dyn_any`] back to the concrete leaf type.
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 pub struct StaticTypeMetadata {
     /// The [`TypeId`] of the concrete type.
@@ -264,7 +237,7 @@ pub struct StaticTypeMetadata {
     pub align: usize,
 }
 
-impl MixedArgs for () {
+impl Args for () {
     #[inline]
     fn num_args(&self) -> usize {
         0
@@ -292,7 +265,7 @@ impl MixedArgs for () {
     }
 }
 
-impl MixedArgsBuilder for () {
+impl ArgsBuilder for () {
     type WithArg<T> = (Arg<T>,);
 
     #[inline]
@@ -302,7 +275,7 @@ impl MixedArgsBuilder for () {
     }
 }
 
-impl<T> DynMixedArgs<T> for ()
+impl<T> DynArgs<T> for ()
 where
     T: ?Sized,
 {
@@ -312,7 +285,7 @@ where
     }
 }
 
-impl<T> DynMixedArgsBuilder<T> for ()
+impl<T> DynArgsBuilder<T> for ()
 where
     T: ?Sized,
 {
@@ -331,7 +304,7 @@ where
     }
 }
 
-impl DynDisplayableMixedArgs<'_> for () {
+impl DynDisplayableArgs<'_> for () {
     #[inline]
     fn dyn_display_fmt_nth(
         &self,
@@ -342,7 +315,7 @@ impl DynDisplayableMixedArgs<'_> for () {
     }
 }
 
-impl DynDebuggableMixedArgs<'_> for () {
+impl DynDebuggableArgs<'_> for () {
     #[inline]
     fn dyn_debug_fmt_nth(
         &self,
@@ -353,7 +326,7 @@ impl DynDebuggableMixedArgs<'_> for () {
     }
 }
 
-impl DebuggableMixedArgs<'_> for () {
+impl DebuggableArgs<'_> for () {
     #[inline]
     fn debug_fmt_nth<W>(&self, _writer: &mut W, _index: usize) -> Option<Result<(), fmt::Error>>
     where
@@ -364,23 +337,23 @@ impl DebuggableMixedArgs<'_> for () {
     }
 }
 
-impl<'a> DebuggableMixedArgsBuilder<'a> for () {
+impl<'a> DebuggableArgsBuilder<'a> for () {
     type WithDebuggableArg<T>
         = (Arg<T>,)
     where
-        T: 'a + Debug;
+        T: 'a + fmt::Debug;
 
     #[inline]
     fn with_debuggable_arg<T>(self, arg: T) -> Self::WithDebuggableArg<T>
     where
-        T: 'a + Debug,
+        T: 'a + fmt::Debug,
     {
         let () = self;
         (Arg(arg),)
     }
 }
 
-impl<T1> MixedArgs for Arg<T1> {
+impl<T1> Args for Arg<T1> {
     #[inline]
     fn num_args(&self) -> usize {
         1
@@ -417,7 +390,7 @@ impl<T1> MixedArgs for Arg<T1> {
     }
 }
 
-impl<T1> MixedArgsBuilder for Arg<T1> {
+impl<T1> ArgsBuilder for Arg<T1> {
     type WithArg<T> = (Self, Arg<T>);
 
     #[inline]
@@ -427,7 +400,7 @@ impl<T1> MixedArgsBuilder for Arg<T1> {
     }
 }
 
-impl<T1, T> DynMixedArgs<T> for Arg<T1>
+impl<T1, T> DynArgs<T> for Arg<T1>
 where
     T1: DynArg<T>,
     T: ?Sized,
@@ -438,7 +411,7 @@ where
     }
 }
 
-impl<T1, T> DynMixedArgsBuilder<T> for Arg<T1>
+impl<T1, T> DynArgsBuilder<T> for Arg<T1>
 where
     T1: DynArg<T>,
     T: ?Sized,
@@ -458,9 +431,9 @@ where
     }
 }
 
-impl<'a, T1> DynDisplayableMixedArgs<'a> for Arg<T1>
+impl<'a, T1> DynDisplayableArgs<'a> for Arg<T1>
 where
-    T1: 'a + Display,
+    T1: 'a + fmt::Display,
 {
     #[inline]
     fn dyn_display_fmt_nth(
@@ -472,9 +445,9 @@ where
     }
 }
 
-impl<'a, T1> DynDebuggableMixedArgs<'a> for Arg<T1>
+impl<'a, T1> DynDebuggableArgs<'a> for Arg<T1>
 where
-    T1: 'a + Debug,
+    T1: 'a + fmt::Debug,
 {
     #[inline]
     fn dyn_debug_fmt_nth(
@@ -486,9 +459,9 @@ where
     }
 }
 
-impl<'a, T1> DebuggableMixedArgs<'a> for Arg<T1>
+impl<'a, T1> DebuggableArgs<'a> for Arg<T1>
 where
-    T1: 'a + Debug,
+    T1: 'a + fmt::Debug,
 {
     #[inline]
     fn debug_fmt_nth<W>(&self, writer: &mut W, index: usize) -> Option<Result<(), fmt::Error>>
@@ -500,28 +473,28 @@ where
     }
 }
 
-impl<'a, T1> DebuggableMixedArgsBuilder<'a> for Arg<T1>
+impl<'a, T1> DebuggableArgsBuilder<'a> for Arg<T1>
 where
-    T1: 'a + Debug,
+    T1: 'a + fmt::Debug,
 {
     type WithDebuggableArg<T>
         = (Self, Arg<T>)
     where
-        T: 'a + Debug;
+        T: 'a + fmt::Debug;
 
     #[inline]
     fn with_debuggable_arg<T>(self, arg: T) -> Self::WithDebuggableArg<T>
     where
-        T: 'a + Debug,
+        T: 'a + fmt::Debug,
     {
         let first = self;
         (first, Arg(arg))
     }
 }
 
-impl<Ts> MixedArgs for &Ts
+impl<Ts> Args for &Ts
 where
-    Ts: MixedArgs,
+    Ts: Args,
 {
     #[inline]
     fn num_args(&self) -> usize {
@@ -550,9 +523,9 @@ where
     }
 }
 
-impl<Ts> MixedArgsBuilder for &Ts
+impl<Ts> ArgsBuilder for &Ts
 where
-    Ts: MixedArgsBuilder,
+    Ts: ArgsBuilder,
 {
     type WithArg<T> = (Self, Arg<T>);
 
@@ -562,9 +535,9 @@ where
     }
 }
 
-impl<Ts, T> DynMixedArgs<T> for &Ts
+impl<Ts, T> DynArgs<T> for &Ts
 where
-    Ts: DynMixedArgs<T>,
+    Ts: DynArgs<T>,
     T: ?Sized,
 {
     #[inline]
@@ -573,9 +546,9 @@ where
     }
 }
 
-impl<Ts, T> DynMixedArgsBuilder<T> for &Ts
+impl<Ts, T> DynArgsBuilder<T> for &Ts
 where
-    Ts: DynMixedArgsBuilder<T>,
+    Ts: DynArgsBuilder<T>,
     T: ?Sized,
 {
     type WithDynArg<U>
@@ -592,9 +565,9 @@ where
     }
 }
 
-impl<'a, Ts> DynDisplayableMixedArgs<'a> for &Ts
+impl<'a, Ts> DynDisplayableArgs<'a> for &Ts
 where
-    Ts: 'a + DynDisplayableMixedArgs<'a>,
+    Ts: 'a + DynDisplayableArgs<'a>,
 {
     #[inline]
     fn dyn_display_fmt_nth(
@@ -606,9 +579,9 @@ where
     }
 }
 
-impl<'a, Ts> DynDebuggableMixedArgs<'a> for &Ts
+impl<'a, Ts> DynDebuggableArgs<'a> for &Ts
 where
-    Ts: 'a + DynDebuggableMixedArgs<'a>,
+    Ts: 'a + DynDebuggableArgs<'a>,
 {
     #[inline]
     fn dyn_debug_fmt_nth(
@@ -620,9 +593,9 @@ where
     }
 }
 
-impl<'a, Ts> DebuggableMixedArgs<'a> for &Ts
+impl<'a, Ts> DebuggableArgs<'a> for &Ts
 where
-    Ts: 'a + DebuggableMixedArgs<'a>,
+    Ts: 'a + DebuggableArgs<'a>,
 {
     #[inline]
     fn debug_fmt_nth<W>(&self, writer: &mut W, index: usize) -> Option<Result<(), fmt::Error>>
@@ -634,27 +607,27 @@ where
     }
 }
 
-impl<'a, Ts> DebuggableMixedArgsBuilder<'a> for &Ts
+impl<'a, Ts> DebuggableArgsBuilder<'a> for &Ts
 where
-    Ts: 'a + DebuggableMixedArgsBuilder<'a>,
+    Ts: 'a + DebuggableArgsBuilder<'a>,
 {
     type WithDebuggableArg<T>
         = (Self, Arg<T>)
     where
-        T: 'a + Debug;
+        T: 'a + fmt::Debug;
 
     #[inline]
     fn with_debuggable_arg<T>(self, arg: T) -> Self::WithDebuggableArg<T>
     where
-        T: 'a + Debug,
+        T: 'a + fmt::Debug,
     {
         (self, Arg(arg))
     }
 }
 
-impl<Ts> MixedArgs for &mut Ts
+impl<Ts> Args for &mut Ts
 where
-    Ts: MixedArgs,
+    Ts: Args,
 {
     #[inline]
     fn num_args(&self) -> usize {
@@ -683,9 +656,9 @@ where
     }
 }
 
-impl<Ts> MixedArgsBuilder for &mut Ts
+impl<Ts> ArgsBuilder for &mut Ts
 where
-    Ts: MixedArgsBuilder,
+    Ts: ArgsBuilder,
 {
     type WithArg<T> = (Self, Arg<T>);
 
@@ -695,9 +668,9 @@ where
     }
 }
 
-impl<Ts, T> DynMixedArgs<T> for &mut Ts
+impl<Ts, T> DynArgs<T> for &mut Ts
 where
-    Ts: DynMixedArgs<T>,
+    Ts: DynArgs<T>,
     T: ?Sized,
 {
     #[inline]
@@ -706,9 +679,9 @@ where
     }
 }
 
-impl<Ts, T> DynMixedArgsBuilder<T> for &mut Ts
+impl<Ts, T> DynArgsBuilder<T> for &mut Ts
 where
-    Ts: DynMixedArgsBuilder<T>,
+    Ts: DynArgsBuilder<T>,
     T: ?Sized,
 {
     type WithDynArg<U>
@@ -725,9 +698,9 @@ where
     }
 }
 
-impl<'a, Ts> DynDisplayableMixedArgs<'a> for &mut Ts
+impl<'a, Ts> DynDisplayableArgs<'a> for &mut Ts
 where
-    Ts: 'a + DynDisplayableMixedArgs<'a>,
+    Ts: 'a + DynDisplayableArgs<'a>,
 {
     #[inline]
     fn dyn_display_fmt_nth(
@@ -739,9 +712,9 @@ where
     }
 }
 
-impl<'a, Ts> DynDebuggableMixedArgs<'a> for &mut Ts
+impl<'a, Ts> DynDebuggableArgs<'a> for &mut Ts
 where
-    Ts: 'a + DynDebuggableMixedArgs<'a>,
+    Ts: 'a + DynDebuggableArgs<'a>,
 {
     #[inline]
     fn dyn_debug_fmt_nth(
@@ -753,9 +726,9 @@ where
     }
 }
 
-impl<'a, Ts> DebuggableMixedArgs<'a> for &mut Ts
+impl<'a, Ts> DebuggableArgs<'a> for &mut Ts
 where
-    Ts: 'a + DebuggableMixedArgs<'a>,
+    Ts: 'a + DebuggableArgs<'a>,
 {
     #[inline]
     fn debug_fmt_nth<W>(&self, writer: &mut W, index: usize) -> Option<Result<(), fmt::Error>>
@@ -767,19 +740,19 @@ where
     }
 }
 
-impl<'a, Ts> DebuggableMixedArgsBuilder<'a> for &mut Ts
+impl<'a, Ts> DebuggableArgsBuilder<'a> for &mut Ts
 where
-    Ts: 'a + DebuggableMixedArgsBuilder<'a>,
+    Ts: 'a + DebuggableArgsBuilder<'a>,
 {
     type WithDebuggableArg<T>
         = (Self, Arg<T>)
     where
-        T: 'a + Debug;
+        T: 'a + fmt::Debug;
 
     #[inline]
     fn with_debuggable_arg<T>(self, arg: T) -> Self::WithDebuggableArg<T>
     where
-        T: 'a + Debug,
+        T: 'a + fmt::Debug,
     {
         (self, Arg(arg))
     }
@@ -795,9 +768,9 @@ macro_rules! impl_variadics {
 
 macro_rules! impl_variadic {
     ( [ $( ( $field:tt $type:ident ) )* ] [ $( $rest:tt )* ] ) => {
-        impl<$( $type ),*> MixedArgs for ($( $type, )*)
+        impl<$( $type ),*> Args for ($( $type, )*)
         where
-            $( $type: MixedArgs, )*
+            $( $type: Args, )*
         {
             #[inline]
             fn num_args(&self) -> usize {
@@ -847,9 +820,9 @@ macro_rules! impl_variadic {
             }
         }
 
-        impl<$( $type ),*> MixedArgsBuilder for ($( $type, )*)
+        impl<$( $type ),*> ArgsBuilder for ($( $type, )*)
         where
-            $( $type: MixedArgsBuilder, )*
+            $( $type: ArgsBuilder, )*
         {
             type WithArg<U>
                 = impl_variadic_with_arg_ty!( [ $( ( $field $type ) )* ] [ $( $rest )* ] U )
@@ -867,9 +840,9 @@ macro_rules! impl_variadic {
             }
         }
 
-        impl<$( $type, )* T> DynMixedArgs<T> for ($( $type, )*)
+        impl<$( $type, )* T> DynArgs<T> for ($( $type, )*)
         where
-            $( $type: DynMixedArgs<T>, )*
+            $( $type: DynArgs<T>, )*
             T: ?Sized,
         {
             #[inline]
@@ -885,9 +858,9 @@ macro_rules! impl_variadic {
             }
         }
 
-        impl<$( $type ),*, T> DynMixedArgsBuilder<T> for ($( $type, )*)
+        impl<$( $type ),*, T> DynArgsBuilder<T> for ($( $type, )*)
         where
-            $( $type: DynMixedArgsBuilder<T>, )*
+            $( $type: DynArgsBuilder<T>, )*
             T: ?Sized,
         {
             type WithDynArg<U>
@@ -908,9 +881,9 @@ macro_rules! impl_variadic {
             }
         }
 
-        impl<'a $(, $type )*> DynDisplayableMixedArgs<'a> for ($( $type, )*)
+        impl<'a $(, $type )*> DynDisplayableArgs<'a> for ($( $type, )*)
         where
-            $( $type: DynDisplayableMixedArgs<'a>, )*
+            $( $type: DynDisplayableArgs<'a>, )*
         {
             #[inline]
             fn dyn_display_fmt_nth(
@@ -929,9 +902,9 @@ macro_rules! impl_variadic {
             }
         }
 
-        impl<'a $(, $type )*> DynDebuggableMixedArgs<'a> for ($( $type, )*)
+        impl<'a $(, $type )*> DynDebuggableArgs<'a> for ($( $type, )*)
         where
-            $( $type: DynDebuggableMixedArgs<'a>, )*
+            $( $type: DynDebuggableArgs<'a>, )*
         {
             #[inline]
             fn dyn_debug_fmt_nth(
@@ -950,9 +923,9 @@ macro_rules! impl_variadic {
             }
         }
 
-        impl<'a $(, $type )*> DebuggableMixedArgs<'a> for ($( $type, )*)
+        impl<'a $(, $type )*> DebuggableArgs<'a> for ($( $type, )*)
         where
-            $( $type: DebuggableMixedArgs<'a>, )*
+            $( $type: DebuggableArgs<'a>, )*
         {
             #[inline]
             fn debug_fmt_nth<W>(
@@ -975,19 +948,19 @@ macro_rules! impl_variadic {
             }
         }
 
-        impl<'a $(, $type )*> DebuggableMixedArgsBuilder<'a> for ($( $type, )*)
+        impl<'a $(, $type )*> DebuggableArgsBuilder<'a> for ($( $type, )*)
         where
-            $( $type: DebuggableMixedArgsBuilder<'a>, )*
+            $( $type: DebuggableArgsBuilder<'a>, )*
         {
             type WithDebuggableArg<T>
                 = impl_variadic_with_arg_ty!( [ $( ( $field $type ) )* ] [ $( $rest )* ] T )
             where
-                T: 'a + Debug;
+                T: 'a + fmt::Debug;
 
             #[inline]
             fn with_debuggable_arg<T>(self, arg: T) -> Self::WithDebuggableArg<T>
             where
-                T: 'a + Debug,
+                T: 'a + fmt::Debug,
             {
                 impl_variadic_with_arg_method!(
                     [ $( ( $field $type ) )* ] [ $( $rest )* ] self arg
@@ -1024,83 +997,22 @@ impl_variadics! {
     ]
 }
 
-impl<'a, T> DynArg<dyn Display + 'a> for T
-where
-    T: 'a + Display,
-{
-    #[inline]
-    fn as_dyn(&self) -> &(dyn Display + 'a) {
-        self
-    }
-}
-
-impl<'a, T> DynArg<dyn Debug + 'a> for T
-where
-    T: 'a + Debug,
-{
-    #[inline]
-    fn as_dyn(&self) -> &(dyn Debug + 'a) {
-        self
-    }
-}
-
-impl<'a, T> DynArg<dyn Error + 'a> for T
-where
-    T: 'a + Error,
-{
-    #[inline]
-    fn as_dyn(&self) -> &(dyn Error + 'a) {
-        self
-    }
-}
-
-/// Formats the wrapped value using its [`Display`] implementation.
-///
-/// `Arg` is transparent for formatting: the output is identical to formatting
-/// the wrapped value directly.
-/// This impl lets an [`Arg`] appear in user-written format expressions and in
-/// helpers that accept the already-wrapped argument type.
-impl<T> Display for Arg<T>
-where
-    T: Display,
-{
-    #[inline]
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        Display::fmt(&self.0, f)
-    }
-}
-
-/// Formats the wrapped value using its [`Debug`] implementation.
-///
-/// `Arg` is transparent for formatting: the output is identical to formatting
-/// the wrapped value directly.
-impl<T> Debug for Arg<T>
-where
-    T: Debug,
-{
-    #[inline]
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        Debug::fmt(&self.0, f)
-    }
-}
-
 #[cfg(feature = "alloc")]
 mod alloc_impls {
     use alloc::boxed::Box;
     use alloc::sync::Arc;
     use core::alloc::Allocator;
     use core::any::Any;
-    use core::fmt::{self, Debug};
+    use core::fmt;
 
     use crate::{
-        Arg, DebuggableMixedArgs, DebuggableMixedArgsBuilder, DynArg, DynDebuggableMixedArgs,
-        DynDisplayableMixedArgs, DynMixedArgs, DynMixedArgsBuilder, MixedArgs, MixedArgsBuilder,
-        StaticTypeMetadata, TypeMetadata,
+        Arg, Args, ArgsBuilder, DebuggableArgs, DebuggableArgsBuilder, DynArg, DynArgs,
+        DynArgsBuilder, DynDebuggableArgs, DynDisplayableArgs, StaticTypeMetadata, TypeMetadata,
     };
 
-    impl<T, A: Allocator> MixedArgs for Box<T, A>
+    impl<T, A: Allocator> Args for Box<T, A>
     where
-        T: ?Sized + MixedArgs,
+        T: ?Sized + Args,
     {
         #[inline]
         fn num_args(&self) -> usize {
@@ -1129,12 +1041,12 @@ mod alloc_impls {
         }
     }
 
-    impl<T, A: Allocator> MixedArgsBuilder for Box<T, A>
+    impl<T, A: Allocator> ArgsBuilder for Box<T, A>
     where
-        T: ?Sized + MixedArgsBuilder,
+        T: ?Sized + ArgsBuilder,
     {
         // Opaque on purpose.
-        // `Box<T>` must also cover `T: ?Sized` (e.g. `Box<dyn MixedArgs>`),
+        // `Box<T>` must also cover `T: ?Sized` (e.g. `Box<dyn Args>`),
         // and an unsized `T` cannot be moved out and re-boxed.
         type WithArg<U>
             = (Self, Arg<U>)
@@ -1147,9 +1059,9 @@ mod alloc_impls {
         }
     }
 
-    impl<T, U, A: Allocator> DynMixedArgs<U> for Box<T, A>
+    impl<T, U, A: Allocator> DynArgs<U> for Box<T, A>
     where
-        T: ?Sized + DynMixedArgs<U>,
+        T: ?Sized + DynArgs<U>,
         U: ?Sized,
     {
         #[inline]
@@ -1158,9 +1070,9 @@ mod alloc_impls {
         }
     }
 
-    impl<T, U, A: Allocator> DynMixedArgsBuilder<U> for Box<T, A>
+    impl<T, U, A: Allocator> DynArgsBuilder<U> for Box<T, A>
     where
-        T: ?Sized + DynMixedArgsBuilder<U>,
+        T: ?Sized + DynArgsBuilder<U>,
         U: ?Sized,
     {
         type WithDynArg<V>
@@ -1177,9 +1089,9 @@ mod alloc_impls {
         }
     }
 
-    impl<'a, T, A: Allocator> DynDisplayableMixedArgs<'a> for Box<T, A>
+    impl<'a, T, A: Allocator> DynDisplayableArgs<'a> for Box<T, A>
     where
-        T: ?Sized + DynDisplayableMixedArgs<'a>,
+        T: ?Sized + DynDisplayableArgs<'a>,
     {
         #[inline]
         fn dyn_display_fmt_nth(
@@ -1191,9 +1103,9 @@ mod alloc_impls {
         }
     }
 
-    impl<'a, T, A: Allocator> DynDebuggableMixedArgs<'a> for Box<T, A>
+    impl<'a, T, A: Allocator> DynDebuggableArgs<'a> for Box<T, A>
     where
-        T: ?Sized + DynDebuggableMixedArgs<'a>,
+        T: ?Sized + DynDebuggableArgs<'a>,
     {
         #[inline]
         fn dyn_debug_fmt_nth(
@@ -1205,9 +1117,9 @@ mod alloc_impls {
         }
     }
 
-    impl<'a, T, A: Allocator> DebuggableMixedArgs<'a> for Box<T, A>
+    impl<'a, T, A: Allocator> DebuggableArgs<'a> for Box<T, A>
     where
-        T: DebuggableMixedArgs<'a>,
+        T: DebuggableArgs<'a>,
     {
         #[inline]
         fn debug_fmt_nth<W>(&self, writer: &mut W, index: usize) -> Option<Result<(), fmt::Error>>
@@ -1219,27 +1131,27 @@ mod alloc_impls {
         }
     }
 
-    impl<'a, T, A: Allocator> DebuggableMixedArgsBuilder<'a> for Box<T, A>
+    impl<'a, T, A: Allocator> DebuggableArgsBuilder<'a> for Box<T, A>
     where
-        T: DebuggableMixedArgsBuilder<'a>,
+        T: DebuggableArgsBuilder<'a>,
     {
         type WithDebuggableArg<U>
             = (Self, Arg<U>)
         where
-            U: 'a + Debug;
+            U: 'a + fmt::Debug;
 
         #[inline]
         fn with_debuggable_arg<U>(self, arg: U) -> Self::WithDebuggableArg<U>
         where
-            U: 'a + Debug,
+            U: 'a + fmt::Debug,
         {
             (self, Arg(arg))
         }
     }
 
-    impl<T> MixedArgs for Arc<T>
+    impl<T> Args for Arc<T>
     where
-        T: ?Sized + MixedArgs,
+        T: ?Sized + Args,
     {
         #[inline]
         fn num_args(&self) -> usize {
@@ -1268,12 +1180,12 @@ mod alloc_impls {
         }
     }
 
-    impl<T> MixedArgsBuilder for Arc<T>
+    impl<T> ArgsBuilder for Arc<T>
     where
-        T: ?Sized + MixedArgsBuilder,
+        T: ?Sized + ArgsBuilder,
     {
         // Opaque on purpose.
-        // `Arc<T>` must also cover `T: ?Sized` (e.g. `Arc<dyn MixedArgs>`),
+        // `Arc<T>` must also cover `T: ?Sized` (e.g. `Arc<dyn Args>`),
         // and an unsized `T` cannot be moved out and re-Arced.
         type WithArg<U>
             = (Self, Arg<U>)
@@ -1286,9 +1198,9 @@ mod alloc_impls {
         }
     }
 
-    impl<T, U> DynMixedArgs<U> for Arc<T>
+    impl<T, U> DynArgs<U> for Arc<T>
     where
-        T: ?Sized + DynMixedArgs<U>,
+        T: ?Sized + DynArgs<U>,
         U: ?Sized,
     {
         #[inline]
@@ -1297,9 +1209,9 @@ mod alloc_impls {
         }
     }
 
-    impl<T, U> DynMixedArgsBuilder<U> for Arc<T>
+    impl<T, U> DynArgsBuilder<U> for Arc<T>
     where
-        T: ?Sized + DynMixedArgsBuilder<U>,
+        T: ?Sized + DynArgsBuilder<U>,
         U: ?Sized,
     {
         type WithDynArg<V>
@@ -1316,9 +1228,9 @@ mod alloc_impls {
         }
     }
 
-    impl<'a, T> DynDisplayableMixedArgs<'a> for Arc<T>
+    impl<'a, T> DynDisplayableArgs<'a> for Arc<T>
     where
-        T: ?Sized + DynDisplayableMixedArgs<'a>,
+        T: ?Sized + DynDisplayableArgs<'a>,
     {
         #[inline]
         fn dyn_display_fmt_nth(
@@ -1330,9 +1242,9 @@ mod alloc_impls {
         }
     }
 
-    impl<'a, T> DynDebuggableMixedArgs<'a> for Arc<T>
+    impl<'a, T> DynDebuggableArgs<'a> for Arc<T>
     where
-        T: ?Sized + DynDebuggableMixedArgs<'a>,
+        T: ?Sized + DynDebuggableArgs<'a>,
     {
         #[inline]
         fn dyn_debug_fmt_nth(
@@ -1344,9 +1256,9 @@ mod alloc_impls {
         }
     }
 
-    impl<'a, T> DebuggableMixedArgs<'a> for Arc<T>
+    impl<'a, T> DebuggableArgs<'a> for Arc<T>
     where
-        T: DebuggableMixedArgs<'a>,
+        T: DebuggableArgs<'a>,
     {
         #[inline]
         fn debug_fmt_nth<W>(&self, writer: &mut W, index: usize) -> Option<Result<(), fmt::Error>>
@@ -1358,19 +1270,19 @@ mod alloc_impls {
         }
     }
 
-    impl<'a, T> DebuggableMixedArgsBuilder<'a> for Arc<T>
+    impl<'a, T> DebuggableArgsBuilder<'a> for Arc<T>
     where
-        T: DebuggableMixedArgsBuilder<'a>,
+        T: DebuggableArgsBuilder<'a>,
     {
         type WithDebuggableArg<U>
             = (Self, Arg<U>)
         where
-            U: 'a + Debug;
+            U: 'a + fmt::Debug;
 
         #[inline]
         fn with_debuggable_arg<U>(self, arg: U) -> Self::WithDebuggableArg<U>
         where
-            U: 'a + Debug,
+            U: 'a + fmt::Debug,
         {
             (self, Arg(arg))
         }
@@ -1390,9 +1302,8 @@ mod tests {
     use std::sync::Mutex;
 
     use crate::{
-        Arg, DebuggableMixedArgs, DebuggableMixedArgsBuilder, DynArg, DynDebuggableMixedArgs,
-        DynDisplayableMixedArgs, DynMixedArgs, DynMixedArgsBuilder, MixedArgs, MixedArgsBuilder,
-        StaticTypeMetadata, TypeMetadata,
+        Arg, Args, ArgsBuilder, DebuggableArgs, DebuggableArgsBuilder, DynArg, DynArgs,
+        DynArgsBuilder, DynDebuggableArgs, DynDisplayableArgs, StaticTypeMetadata, TypeMetadata,
     };
 
     #[test]
@@ -1403,8 +1314,8 @@ mod tests {
         assert_eq!(().nth_arg_type_metadata(0), None);
         assert_eq!(().nth_static_arg_type_metadata(0), None);
         assert!(().nth_arg_as_dyn_any(0).is_none());
-        assert!(DynMixedArgs::<dyn fmt::Debug>::nth_dyn(&(), 0).is_none());
-        assert!(DynMixedArgs::<dyn fmt::Display>::nth_dyn(&(), 0).is_none());
+        assert!(DynArgs::<dyn fmt::Debug>::nth_dyn(&(), 0).is_none());
+        assert!(DynArgs::<dyn fmt::Display>::nth_dyn(&(), 0).is_none());
 
         assert!(().dyn_debug_fmt_nth(&mut unused, 0).is_none());
         assert!(().dyn_display_fmt_nth(&mut unused, 0).is_none());
@@ -1416,8 +1327,8 @@ mod tests {
         assert_eq!(args.nth_arg_type_metadata(0), None);
         assert_eq!((&&&&()).nth_static_arg_type_metadata(0), None);
         assert!((&&&&()).nth_arg_as_dyn_any(0).is_none());
-        assert!(DynMixedArgs::<dyn fmt::Debug>::nth_dyn(args, 0).is_none());
-        assert!(DynMixedArgs::<dyn fmt::Display>::nth_dyn(args, 0).is_none());
+        assert!(DynArgs::<dyn fmt::Debug>::nth_dyn(args, 0).is_none());
+        assert!(DynArgs::<dyn fmt::Display>::nth_dyn(args, 0).is_none());
 
         assert!(args.dyn_debug_fmt_nth(&mut unused, 0).is_none());
         assert!(args.dyn_display_fmt_nth(&mut unused, 0).is_none());
@@ -1467,9 +1378,9 @@ mod tests {
             })
         );
         assert!(arg.nth_arg_as_dyn_any(0).is_some());
-        let fmt = DynMixedArgs::<dyn fmt::Debug>::nth_dyn(&arg, 0).unwrap();
+        let fmt = DynArgs::<dyn fmt::Debug>::nth_dyn(&arg, 0).unwrap();
         assert_eq!(format!("{fmt:?}"), "\"abc\"");
-        let fmt = DynMixedArgs::<dyn fmt::Display>::nth_dyn(&arg, 0).unwrap();
+        let fmt = DynArgs::<dyn fmt::Display>::nth_dyn(&arg, 0).unwrap();
         assert_eq!(format!("{fmt}"), "abc");
 
         arg.dyn_debug_fmt_nth(&mut debug, 0).unwrap().unwrap();
@@ -1496,9 +1407,9 @@ mod tests {
                 align: align_of::<&str>()
             })
         );
-        let fmt = DynMixedArgs::<dyn fmt::Debug>::nth_dyn(arg, 0).unwrap();
+        let fmt = DynArgs::<dyn fmt::Debug>::nth_dyn(arg, 0).unwrap();
         assert_eq!(format!("{fmt:?}"), "\"abc\"");
-        let fmt = DynMixedArgs::<dyn fmt::Display>::nth_dyn(arg, 0).unwrap();
+        let fmt = DynArgs::<dyn fmt::Display>::nth_dyn(arg, 0).unwrap();
         assert_eq!(format!("{fmt}"), "abc");
 
         arg.dyn_debug_fmt_nth(&mut debug, 0).unwrap().unwrap();
@@ -1506,7 +1417,7 @@ mod tests {
         arg.debug_fmt_nth(&mut debug, 0).unwrap().unwrap();
 
         assert_eq!(debug, "\"abc\"\"abc\"\"abc\"\"abc\"");
-        assert_eq!(display, "abcabcabcabc");
+        assert_eq!(display, "abcabc");
     }
 
     #[expect(clippy::unwrap_used, reason = "okay in tests")]
@@ -1643,14 +1554,14 @@ mod tests {
             Arc::new(Arg(12345)),
         );
 
-        let fmt = DynMixedArgs::<dyn fmt::Debug>::nth_dyn(&debug_args, 0).unwrap();
+        let fmt = DynArgs::<dyn fmt::Debug>::nth_dyn(&debug_args, 0).unwrap();
         assert_eq!(format!("{fmt:?}"), "true");
-        let fmt = DynMixedArgs::<dyn fmt::Debug>::nth_dyn(&debug_args, 1).unwrap();
+        let fmt = DynArgs::<dyn fmt::Debug>::nth_dyn(&debug_args, 1).unwrap();
         assert_eq!(format!("{fmt:?}"), "123");
 
-        let fmt = DynMixedArgs::<dyn fmt::Display>::nth_dyn(&display_args, 0).unwrap();
+        let fmt = DynArgs::<dyn fmt::Display>::nth_dyn(&display_args, 0).unwrap();
         assert_eq!(format!("{fmt}"), "true");
-        let fmt = DynMixedArgs::<dyn fmt::Display>::nth_dyn(&display_args, 1).unwrap();
+        let fmt = DynArgs::<dyn fmt::Display>::nth_dyn(&display_args, 1).unwrap();
         assert_eq!(format!("{fmt}"), "123");
 
         let mut debug = String::new();
@@ -1703,7 +1614,7 @@ mod tests {
     #[rustfmt::skip] // bad formatting
     #[test]
     fn test_mixed_args_with_arg() {
-        use DynMixedArgsBuilder as B;
+        use DynArgsBuilder as B;
 
         let args0 = ();
         // `with_arg` for tuple with less than 12 elements will append new value
@@ -1809,7 +1720,7 @@ mod tests {
 
     #[test]
     fn test_mixed_args_with_arg_custom() {
-        use DynMixedArgsBuilder as B;
+        use DynArgsBuilder as B;
 
         let args2 = (Arg(1), Arg(2));
 
@@ -1898,12 +1809,12 @@ mod tests {
             }
         }
 
-        // A separate function with generic `T: DynMixedArgsBuilder<dyn
+        // A separate function with generic `T: DynArgsBuilder<dyn
         // Display>` ensures the test can only rely on the
-        // `DynMixedArgsBuilder<dyn Display>` trait.
+        // `DynArgsBuilder<dyn Display>` trait.
         fn check_dyn_display<T>(data: &T)
         where
-            T: DynMixedArgs<dyn fmt::Display>,
+            T: DynArgs<dyn fmt::Display>,
         {
             use core::fmt::Write;
 
@@ -1917,12 +1828,12 @@ mod tests {
             assert_eq!(string.as_str(), "12trueaHello World");
         }
 
-        // A separate function with generic `T: DynMixedArgsBuilder<dyn
+        // A separate function with generic `T: DynArgsBuilder<dyn
         // Debug>` ensures the test can only rely on the
-        // `DynMixedArgsBuilder<dyn Debug>` trait.
+        // `DynArgsBuilder<dyn Debug>` trait.
         fn check_dyn_debug<T>(data: &T)
         where
-            T: DynMixedArgs<dyn fmt::Debug>,
+            T: DynArgs<dyn fmt::Debug>,
         {
             use core::fmt::Write;
 
@@ -1933,15 +1844,15 @@ mod tests {
             write!(&mut string, "{:?}", data.nth_dyn(3).unwrap()).unwrap();
             assert!(data.nth_dyn(4).is_none());
             assert!(data.nth_dyn(5).is_none());
-            assert_eq!(string.as_str(), "12trueaHello World");
+            assert_eq!(string.as_str(), "12true'a'\"Hello World\"");
         }
 
-        // A separate function with generic `T: DynMixedArgsBuilder<dyn
+        // A separate function with generic `T: DynArgsBuilder<dyn
         // Debug>` ensures the test can only rely on the
-        // `DynMixedArgsBuilder<dyn Debug>` trait.
+        // `DynArgsBuilder<dyn Debug>` trait.
         fn check_static_debug<'a, T>(data: &T)
         where
-            T: DebuggableMixedArgs<'a>,
+            T: DebuggableArgs<'a>,
         {
             let mut string = String::new();
             data.debug_fmt_nth(&mut string, 0).unwrap().unwrap();
@@ -1950,12 +1861,12 @@ mod tests {
             data.debug_fmt_nth(&mut string, 3).unwrap().unwrap();
             assert_eq!(data.debug_fmt_nth(&mut string, 4), None);
             assert_eq!(data.debug_fmt_nth(&mut string, 5), None);
-            assert_eq!(string.as_str(), "12trueaHello World");
+            assert_eq!(string.as_str(), "12true'a'\"Hello World\"");
         }
 
         fn check_custom<T>(data: &T)
         where
-            T: DynMixedArgs<dyn SaturatedToU8>,
+            T: DynArgs<dyn SaturatedToU8>,
         {
             assert_eq!(data.nth_dyn(0).unwrap().saturated_to_u8(), 12);
             assert_eq!(data.nth_dyn(1).unwrap().saturated_to_u8(), 1);

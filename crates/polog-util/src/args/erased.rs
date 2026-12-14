@@ -7,10 +7,9 @@
 use core::fmt::{self, Debug};
 
 use polog::{
-    Arg, DebuggableMixedArgs, DebuggableMixedArgsBuilder, DynArg, DynDebuggableMixedArgs,
-    DynDisplayableMixedArgs, DynMixedArgs, DynMixedArgsBuilder, IntoSendable, MixedArgs,
-    MixedArgsBuilder, StaticTypeMetadata, TemporaryIntoSendable, TemporaryToSendable, ToSendable,
-    TypeMetadata,
+    Arg, Args, ArgsBuilder, DebuggableArgs, DebuggableArgsBuilder, DynArg, DynArgs, DynArgsBuilder,
+    DynDebuggableArgs, DynDisplayableArgs, IntoSendable, StaticTypeMetadata, TemporaryIntoSendable,
+    TemporaryToSendable, ToSendable, TypeMetadata,
 };
 
 #[cfg(feature = "alloc")]
@@ -47,9 +46,9 @@ impl<T> TypeErasedArgs<T> {
     }
 }
 
-impl<T> MixedArgs for TypeErasedArgs<T>
+impl<T> Args for TypeErasedArgs<T>
 where
-    T: ?Sized + MixedArgs,
+    T: ?Sized + Args,
 {
     #[inline]
     fn num_args(&self) -> usize {
@@ -78,9 +77,9 @@ where
     }
 }
 
-impl<T> MixedArgsBuilder for TypeErasedArgs<T>
+impl<T> ArgsBuilder for TypeErasedArgs<T>
 where
-    T: MixedArgs,
+    T: Args,
 {
     type WithArg<U> = (Self, Arg<U>);
 
@@ -90,9 +89,9 @@ where
     }
 }
 
-impl<T, U> DynMixedArgs<U> for TypeErasedArgs<T>
+impl<T, U> DynArgs<U> for TypeErasedArgs<T>
 where
-    T: ?Sized + DynMixedArgs<U>,
+    T: ?Sized + DynArgs<U>,
     U: ?Sized,
 {
     #[inline]
@@ -101,9 +100,9 @@ where
     }
 }
 
-impl<T, U> DynMixedArgsBuilder<U> for TypeErasedArgs<T>
+impl<T, U> DynArgsBuilder<U> for TypeErasedArgs<T>
 where
-    T: DynMixedArgs<U>,
+    T: DynArgs<U>,
     U: ?Sized,
 {
     type WithDynArg<V>
@@ -120,9 +119,9 @@ where
     }
 }
 
-impl<'a, T> DynDisplayableMixedArgs<'a> for TypeErasedArgs<T>
+impl<'a, T> DynDisplayableArgs<'a> for TypeErasedArgs<T>
 where
-    T: ?Sized + DynDisplayableMixedArgs<'a>,
+    T: ?Sized + DynDisplayableArgs<'a>,
 {
     #[inline]
     fn dyn_display_fmt_nth(
@@ -134,9 +133,9 @@ where
     }
 }
 
-impl<'a, T> DynDebuggableMixedArgs<'a> for TypeErasedArgs<T>
+impl<'a, T> DynDebuggableArgs<'a> for TypeErasedArgs<T>
 where
-    T: ?Sized + DynDebuggableMixedArgs<'a>,
+    T: ?Sized + DynDebuggableArgs<'a>,
 {
     #[inline]
     fn dyn_debug_fmt_nth(
@@ -148,9 +147,9 @@ where
     }
 }
 
-impl<'a, T> DebuggableMixedArgs<'a> for TypeErasedArgs<T>
+impl<'a, T> DebuggableArgs<'a> for TypeErasedArgs<T>
 where
-    T: ?Sized + DynDebuggableMixedArgs<'a>,
+    T: ?Sized + DynDebuggableArgs<'a>,
 {
     #[inline]
     fn debug_fmt_nth<W>(&self, writer: &mut W, index: usize) -> Option<Result<(), fmt::Error>>
@@ -161,9 +160,9 @@ where
     }
 }
 
-impl<'a, T> DebuggableMixedArgsBuilder<'a> for TypeErasedArgs<T>
+impl<'a, T> DebuggableArgsBuilder<'a> for TypeErasedArgs<T>
 where
-    T: DynDebuggableMixedArgs<'a>,
+    T: DynDebuggableArgs<'a>,
 {
     type WithDebuggableArg<U>
         = (Self, Arg<U>)
@@ -239,9 +238,8 @@ mod tests {
     use core::fmt;
 
     use polog::{
-        Arg, ContextArgs, DebuggableMixedArgs, DebuggableMixedArgsBuilder, DynDebuggableMixedArgs,
-        DynMixedArgs, DynMixedArgsBuilder, MixedArgs, MixedArgsBuilder, StaticTypeMetadata,
-        TypeMetadata,
+        Arg, Args, ArgsBuilder, ContextArgs, DebuggableArgs, DebuggableArgsBuilder, DynArgs,
+        DynArgsBuilder, DynDebuggableArgs, StaticTypeMetadata, TypeMetadata,
     };
 
     use crate::args::{TypeErasedArcContextArgs, TypeErasedArgs};
@@ -390,9 +388,9 @@ mod tests {
         );
         let context_args: TypeErasedArcContextArgs = TypeErasedArgs::new(Arc::new(context_args));
 
-        let fmt = DynMixedArgs::<dyn fmt::Debug>::nth_dyn(&context_args, 0).unwrap();
+        let fmt = DynArgs::<dyn fmt::Debug>::nth_dyn(&context_args, 0).unwrap();
         assert_eq!(format!("{fmt:?}"), "true");
-        let fmt = DynMixedArgs::<dyn fmt::Debug>::nth_dyn(&context_args, 1).unwrap();
+        let fmt = DynArgs::<dyn fmt::Debug>::nth_dyn(&context_args, 1).unwrap();
         assert_eq!(format!("{fmt:?}"), "123");
 
         let mut debug = String::new();

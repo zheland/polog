@@ -3,7 +3,7 @@
 use core::fmt;
 use core::marker::PhantomData;
 
-use polog::{BaseHandler, ContextArgs, Descriptor, Handler, LevelFilter, SpanId, SpanIdGenerator};
+use polog::{BaseHandler, ContextArgs, Descriptor, Handler, LevelFilter, SpanId};
 use slog_2 as slog;
 
 use crate::conv::slog_2::level_into_foreign_approx;
@@ -12,8 +12,6 @@ use crate::{
     BaseExternalHandler, ExternalArgValue, ExternalArgs, ExternalArgsVisitor, ExternalDescriptor,
     ExternalHandler,
 };
-
-static SPAN_ID_GENERATOR: SpanIdGenerator = SpanIdGenerator::new();
 
 /// A `polog` [`Handler`] and [`ExternalHandler`]  adapter over a
 /// [`slog::Logger`].
@@ -156,7 +154,7 @@ where
     Context: ContextArgs,
 {
     #[inline]
-    fn is_enabled(&self, descriptor: &'static Descriptor, context: &Context) -> bool {
+    fn is_enabled(&self, _descriptor: &'static Descriptor, _context: &Context) -> bool {
         // `Drain` has no `is_enabled` hook, so per-drain filtering is
         // applied when the record is actually logged.
         true
@@ -170,7 +168,7 @@ where
         _span_id: Option<SpanId>,
         _context: Context,
     ) {
-        log(&self.handler, descriptor, &args);
+        log(&self.handler, descriptor, args);
     }
 
     #[inline]
@@ -186,7 +184,7 @@ where
             // `slog` has no span lifecycle.
             // Log the span entry as a regular record so the span's message and
             // args are at least visible.
-            log(&self.handler, descriptor, &args);
+            log(&self.handler, descriptor, args);
         }
     }
 
@@ -521,17 +519,14 @@ where
 /// in order and emits each as a `Key` / `Display` pair.
 /// Uses `Serializer::emit_arguments` so no per-argument `slog::Value` bound is
 /// required.
-#[derive(Copy, Clone, Debug)]
-struct ArgsSerializer<'a> {
+#[derive(Copy, Clone)]
+struct ArgsSerializer<'a, 'b> {
     keys: &'static [&'static str],
-    values: &'a (dyn 'a + polog::DynLogArgs<'a>),
+    values: &'a (dyn 'b + polog::DynLogArgs<'b>),
     _lt: PhantomData<&'a ()>,
 }
 
-impl<'a, 'b> slog::KV for ArgsSerializer<'a>
-where
-    'b: 'a,
-{
+impl slog::KV for ArgsSerializer<'_, '_> {
     fn serialize(
         &self,
         _record: &slog::Record<'_>,
@@ -820,7 +815,7 @@ mod tests {
 
     #[expect(clippy::unwrap_used, reason = "okay in tests")]
     async fn test_log_async(tracker: &Tracker) {
-        let mut logger = Logger::new(ViaSlog {
+        let mut logger = Logger::new_erased(ViaSlog {
             handler: tracker.logger(),
             flags: ViaSlogFlags::all(),
         });

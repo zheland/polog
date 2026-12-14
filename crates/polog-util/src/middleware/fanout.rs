@@ -27,13 +27,13 @@ use crate::{BaseExternalHandler, ExternalArgs, ExternalDescriptor, ExternalHandl
 /// needing the second parameter.
 /// Larger arities are supported by nesting: wrap a `Fanout` in a `Fanout`.
 ///
-/// # Relation to `BorrowingFanout`
+/// # Relation to `Fanout`
 ///
-/// [`BorrowingFanout`] is a specialization of the same idea for branches that
+/// [`Fanout`] is a specialization of the same idea for branches that
 /// implement [`BorrowingHandler`].
 /// It avoids the `Arc` allocation entirely by dispatching through
 /// [`BorrowingHandler::log_borrowed`].
-/// Use `BorrowingFanout` when every branch implements `BorrowingHandler`, and
+/// Use `Fanout` when every branch implements `BorrowingHandler`, and
 /// `Fanout` otherwise.
 ///
 /// # Panic and span‑ID behavior
@@ -44,7 +44,7 @@ use crate::{BaseExternalHandler, ExternalArgs, ExternalDescriptor, ExternalHandl
 /// `should_panic_on_bug` returns `true` if any branch returns `true`.
 /// `panic` is delegated only to the first branch.
 ///
-/// [`BorrowingFanout`]: crate::BorrowingFanout
+/// [`Fanout`]: crate::Fanout
 #[derive(Clone, Debug)]
 pub struct Fanout<Hs, const N: usize> {
     handlers: Hs,
@@ -1580,25 +1580,26 @@ mod tests {
     fn test_fanout1() {
         let tracker1 = Tracker::default();
 
-        let mut logger: Fanout1<Discard> = Fanout1::default();
+        let handler: Fanout1<Discard> = Fanout1::default();
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), [""; 0]);
 
-        let mut logger = Fanout1::new((tracker1.clone(),));
+        let handler = Fanout1::new((tracker1.clone(),));
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), BASIC_AND_GEN);
 
-        let mut logger = BorrowingFanout2::new((Fanout1::new((tracker1.clone(),)), AcceptAll));
+        let handler = Fanout2::new((Fanout1::new((tracker1.clone(),)), AcceptAll));
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), BORROWED_AND_GEN);
 
-        let mut logger = Fanout2::new((Fanout1::new((tracker1.clone(),)), AcceptAll));
+        let handler = Fanout2::new((Fanout1::new((tracker1.clone(),)), AcceptAll));
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
@@ -1610,25 +1611,29 @@ mod tests {
         let tracker1 = Tracker::default();
         let tracker2 = Tracker::default();
 
-        let mut logger: Fanout2<Discard, Discard> = Fanout2::default();
+        let handler: Fanout2<Discard, Discard> = Fanout2::default();
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
 
-        let mut logger = Fanout2::new((tracker1.clone(), tracker2.clone()));
+        let handler = Fanout2::new((tracker1.clone(), tracker2.clone()));
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), STATIC_AND_GEN);
         assert_eq!(tracker2.take_events(), STATIC);
 
-        let mut logger = Fanout2::new((tracker1.clone(), Discard));
+        let handler = Fanout2::new((tracker1.clone(), Discard));
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), BASIC_AND_GEN);
 
-        let mut logger = Fanout2::new((Discard, tracker1.clone()));
+        let handler = Fanout2::new((Discard, tracker1.clone()));
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
@@ -1641,12 +1646,14 @@ mod tests {
         let tracker2 = Tracker::default();
         let tracker3 = Tracker::default();
 
-        let mut logger: Fanout3<Discard, Discard, Discard> = Fanout3::default();
+        let handler: Fanout3<Discard, Discard, Discard> = Fanout3::default();
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
 
-        let mut logger = Fanout3::new((tracker1.clone(), tracker2.clone(), tracker3.clone()));
+        let handler = Fanout3::new((tracker1.clone(), tracker2.clone(), tracker3.clone()));
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
@@ -1654,19 +1661,22 @@ mod tests {
         assert_eq!(tracker2.take_events(), STATIC);
         assert_eq!(tracker3.take_events(), STATIC);
 
-        let mut logger = Fanout3::new((tracker1.clone(), Discard, Discard));
+        let handler = Fanout3::new((tracker1.clone(), Discard, Discard));
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), BASIC_AND_GEN);
 
-        let mut logger = Fanout3::new((Discard, tracker1.clone(), Discard));
+        let handler = Fanout3::new((Discard, tracker1.clone(), Discard));
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), BASIC);
 
-        let mut logger = Fanout3::new((Discard, Discard, tracker1.clone()));
+        let handler = Fanout3::new((Discard, Discard, tracker1.clone()));
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
@@ -1681,16 +1691,18 @@ mod tests {
         let tracker4 = Tracker::default();
 
         let mut logger: Fanout4<Discard, Discard, Discard, Discard> = Fanout4::default();
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
 
-        let mut logger = Fanout4::new((
+        let handler = Fanout4::new((
             tracker1.clone(),
             tracker2.clone(),
             tracker3.clone(),
             tracker4.clone(),
         ));
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
@@ -1699,25 +1711,29 @@ mod tests {
         assert_eq!(tracker3.take_events(), STATIC);
         assert_eq!(tracker4.take_events(), STATIC);
 
-        let mut logger = Fanout4::new((tracker1.clone(), Discard, Discard, Discard));
+        let handler = Fanout4::new((tracker1.clone(), Discard, Discard, Discard));
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), BASIC_AND_GEN);
 
-        let mut logger = Fanout4::new((Discard, tracker1.clone(), Discard, Discard));
+        let handler = Fanout4::new((Discard, tracker1.clone(), Discard, Discard));
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), BASIC);
 
-        let mut logger = Fanout4::new((Discard, Discard, tracker1.clone(), Discard));
+        let handler = Fanout4::new((Discard, Discard, tracker1.clone(), Discard));
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), BASIC);
 
-        let mut logger = Fanout4::new((Discard, Discard, Discard, tracker1.clone()));
+        let handler = Fanout4::new((Discard, Discard, Discard, tracker1.clone()));
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
@@ -1731,10 +1747,11 @@ mod tests {
         let tracker3 = Tracker::default();
         let tracker4 = Tracker::default();
 
-        let mut logger = Fanout2::new((
+        let handler = Fanout2::new((
             Fanout2::new((tracker1.clone(), tracker2.clone())),
-            BorrowingFanout2::new((tracker3.clone(), tracker4.clone())),
+            Fanout2::new((tracker3.clone(), tracker4.clone())),
         ));
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
@@ -1743,10 +1760,11 @@ mod tests {
         assert_eq!(tracker3.take_events(), BORROWED);
         assert_eq!(tracker4.take_events(), BORROWED);
 
-        let mut logger = Fanout2::new((
+        let handler = Fanout2::new((
             Fanout2::new((tracker1.clone(), tracker2.clone())),
             Fanout2::new((tracker3.clone(), tracker4.clone())),
         ));
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
@@ -1755,20 +1773,22 @@ mod tests {
         assert_eq!(tracker3.take_events(), STATIC);
         assert_eq!(tracker4.take_events(), STATIC);
 
-        let mut logger = Fanout2::new((
-            BorrowingFanout2::new((tracker1.clone(), Discard)),
-            BorrowingFanout2::new((tracker2.clone(), Discard)),
+        let handler = Fanout2::new((
+            Fanout2::new((tracker1.clone(), Discard)),
+            Fanout2::new((tracker2.clone(), Discard)),
         ));
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), STATIC_AND_GEN);
         assert_eq!(tracker2.take_events(), STATIC);
 
-        let mut logger = Fanout2::new((
-            BorrowingFanout2::new((Discard, tracker1.clone())),
-            BorrowingFanout2::new((Discard, tracker2.clone())),
+        let handler = Fanout2::new((
+            Fanout2::new((Discard, tracker1.clone())),
+            Fanout2::new((Discard, tracker2.clone())),
         ));
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
@@ -1783,12 +1803,13 @@ mod tests {
         let tracker3 = Tracker::default();
         let tracker4 = Tracker::default();
 
-        let mut logger = Fanout4::new((
+        let handler = Fanout4::new((
             Fanout4::new((tracker1.clone(), Discard, Discard, Discard)),
             Fanout4::new((Discard, tracker2.clone(), Discard, Discard)),
             Fanout4::new((Discard, Discard, tracker3.clone(), Discard)),
             Fanout4::new((Discard, Discard, Discard, tracker4.clone())),
         ));
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
@@ -1797,12 +1818,13 @@ mod tests {
         assert_eq!(tracker3.take_events(), STATIC);
         assert_eq!(tracker4.take_events(), STATIC);
 
-        let mut logger = Fanout4::new((
-            BorrowingFanout4::new((tracker1.clone(), Discard, Discard, Discard)),
-            BorrowingFanout4::new((Discard, tracker2.clone(), Discard, Discard)),
-            BorrowingFanout4::new((Discard, Discard, tracker3.clone(), Discard)),
-            BorrowingFanout4::new((Discard, Discard, Discard, tracker4.clone())),
+        let handler = Fanout4::new((
+            Fanout4::new((tracker1.clone(), Discard, Discard, Discard)),
+            Fanout4::new((Discard, tracker2.clone(), Discard, Discard)),
+            Fanout4::new((Discard, Discard, tracker3.clone(), Discard)),
+            Fanout4::new((Discard, Discard, Discard, tracker4.clone())),
         ));
+        let mut logger = Logger::new(handler);
         polog::info!(&mut logger, "Message");
         let span = polog::info_span!(&mut logger, "Span");
         drop(span);
@@ -1880,19 +1902,21 @@ mod tests {
         let tracker3 = Tracker::default();
         let tracker4 = Tracker::default();
 
-        let mut logger = Fanout1::new((tracker1.clone(),));
+        let handler = Fanout1::new((tracker1.clone(),));
+        let mut logger = Logger::new(handler);
         let deferred = polog::deferred_info_span!(&mut logger, "Polled");
         let task = tokio::task::spawn(example_async_fn.poll_instrument(deferred));
         task.await.unwrap();
 
         assert_eq!(tracker1.take_events(), BASIC_AND_GEN);
 
-        let mut logger = Fanout4::new((
+        let handler = Fanout4::new((
             Fanout4::new((tracker1.clone(), Discard, Discard, Discard)),
             Fanout4::new((Discard, tracker2.clone(), Discard, Discard)),
             Fanout4::new((Discard, Discard, tracker3.clone(), Discard)),
             Fanout4::new((Discard, Discard, Discard, tracker4.clone())),
         ));
+        let mut logger = Logger::new(handler);
         let deferred = polog::deferred_info_span!(&mut logger, "Polled");
         let task = tokio::task::spawn(example_async_fn.poll_instrument(deferred));
         task.await.unwrap();
@@ -1901,12 +1925,13 @@ mod tests {
         assert_eq!(tracker3.take_events(), STATIC);
         assert_eq!(tracker4.take_events(), STATIC);
 
-        let mut logger = Fanout4::new((
-            BorrowingFanout4::new((tracker1.clone(), Discard, Discard, Discard)),
-            BorrowingFanout4::new((Discard, tracker2.clone(), Discard, Discard)),
-            BorrowingFanout4::new((Discard, Discard, tracker3.clone(), Discard)),
-            BorrowingFanout4::new((Discard, Discard, Discard, tracker4.clone())),
+        let handler = Fanout4::new((
+            Fanout4::new((tracker1.clone(), Discard, Discard, Discard)),
+            Fanout4::new((Discard, tracker2.clone(), Discard, Discard)),
+            Fanout4::new((Discard, Discard, tracker3.clone(), Discard)),
+            Fanout4::new((Discard, Discard, Discard, tracker4.clone())),
         ));
+        let mut logger = Logger::new(handler);
         let deferred = polog::deferred_info_span!(&mut logger, "Polled");
         let task = tokio::task::spawn(example_async_fn.poll_instrument(deferred));
         task.await.unwrap();
@@ -1915,12 +1940,13 @@ mod tests {
         assert_eq!(tracker3.take_events(), STATIC);
         assert_eq!(tracker4.take_events(), STATIC);
 
-        let mut logger = Fanout4::new((
+        let handler = Fanout4::new((
             Fanout4::new((Discard, Discard, Discard, Discard)),
             Fanout4::new((Discard, Discard, Discard, Discard)),
             Fanout4::new((Discard, Discard, Discard, Discard)),
             Fanout4::new((Discard, Discard, Discard, tracker1.clone())),
         ));
+        let mut logger = Logger::new(handler);
         let deferred = polog::deferred_info_span!(&mut logger, "Polled");
         let task = tokio::task::spawn(example_async_fn.poll_instrument(deferred));
         task.await.unwrap();
@@ -1928,10 +1954,7 @@ mod tests {
         assert_eq!(tracker1.take_events(), BASIC);
     }
 
-    async fn example_async_fn<L>(mut logger: L)
-    where
-        L: polog::Logger,
-    {
+    async fn example_async_fn(mut logger: Logger) {
         polog::info!(&mut logger, "Some warn!"; 3 * 4);
         tokio::task::yield_now().await;
         polog::info!(&mut logger, "Another warn!"; 4 * 5);
@@ -1952,12 +1975,12 @@ mod tests {
 
         let filtered = |tracker: Tracker, level: LevelFilter| Filter::new(tracker, MaxLevel(level));
 
-        let mut logger = Fanout1::new((filtered(tracker1.clone(), LevelFilter::Info),));
+        let handler = Fanout1::new((filtered(tracker1.clone(), LevelFilter::Info),));
         let span = polog::debug_span!(&mut logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), [""; 0]);
 
-        let mut logger = Fanout4::new((
+        let handler = Fanout4::new((
             filtered(tracker1.clone(), LevelFilter::Info),
             filtered(tracker2.clone(), LevelFilter::Trace),
             filtered(tracker3.clone(), LevelFilter::Info),
@@ -1981,7 +2004,7 @@ mod tests {
 
         let filtered = |tracker: Tracker, level: LevelFilter| Filter::new(tracker, MaxLevel(level));
 
-        let mut logger = Fanout1::new((filtered(tracker1.clone(), LevelFilter::Info),));
+        let handler = Fanout1::new((filtered(tracker1.clone(), LevelFilter::Info),));
 
         let span_id = logger.span_id_generator();
         assert_eq!(tracker1.take_events(), ["generate_span_id"]);
@@ -2071,7 +2094,7 @@ mod tests {
 
         let filtered = |tracker: Tracker, level: LevelFilter| Filter::new(tracker, MaxLevel(level));
 
-        let mut logger = Fanout4::new((
+        let handler = Fanout4::new((
             filtered(tracker1.clone(), LevelFilter::Info),
             filtered(tracker2.clone(), LevelFilter::Info),
             filtered(tracker3.clone(), LevelFilter::Info),
@@ -2178,7 +2201,7 @@ mod tests {
         let tracker3 = Tracker::default();
         let tracker4 = Tracker::default();
 
-        let mut logger = Fanout1::new((tracker1.clone(),));
+        let handler = Fanout1::new((tracker1.clone(),));
         logger.flush_blocking();
         logger.flush_on_panic();
         assert_eq!(
@@ -2187,7 +2210,7 @@ mod tests {
         );
         assert_eq!(tracker1.take_events(), FB_FOP_SPOB);
 
-        let mut logger = Fanout2::new((tracker1.clone(), tracker2.clone()));
+        let handler = Fanout2::new((tracker1.clone(), tracker2.clone()));
         logger.flush_blocking();
         logger.flush_on_panic();
         assert_eq!(
@@ -2197,7 +2220,7 @@ mod tests {
         assert_eq!(tracker1.take_events(), FB_FOP_SPOB);
         assert_eq!(tracker2.take_events(), FB_FOP_REL_SPOB);
 
-        let mut logger = Fanout3::new((tracker1.clone(), tracker2.clone(), tracker3.clone()));
+        let handler = Fanout3::new((tracker1.clone(), tracker2.clone(), tracker3.clone()));
         logger.flush_blocking();
         logger.flush_on_panic();
         assert_eq!(
@@ -2208,7 +2231,7 @@ mod tests {
         assert_eq!(tracker2.take_events(), FB_FOP_REL_SPOB);
         assert_eq!(tracker3.take_events(), FB_FOP_REL_SPOB);
 
-        let mut logger = Fanout4::new((
+        let handler = Fanout4::new((
             tracker1.clone(),
             tracker2.clone(),
             tracker3.clone(),
@@ -2225,9 +2248,9 @@ mod tests {
         assert_eq!(tracker3.take_events(), FB_FOP_REL_SPOB);
         assert_eq!(tracker4.take_events(), FB_FOP_REL_SPOB);
 
-        let mut logger = Fanout2::new((
+        let handler = Fanout2::new((
             Fanout2::new((tracker1.clone(), tracker2.clone())),
-            BorrowingFanout2::new((tracker3.clone(), tracker4.clone())),
+            Fanout2::new((tracker3.clone(), tracker4.clone())),
         ));
         logger.flush_blocking();
         logger.flush_on_panic();
@@ -2240,7 +2263,7 @@ mod tests {
         assert_eq!(tracker3.take_events(), FB_FOP_REL_SPOB);
         assert_eq!(tracker4.take_events(), FB_FOP_REL_SPOB);
 
-        let logger = BorrowingFanout4::new((
+        let logger = Fanout4::new((
             tracker1.clone(),
             tracker2.clone(),
             tracker3.clone(),
@@ -2269,28 +2292,31 @@ mod tests {
         let tracker3 = Tracker::default();
         let tracker4 = Tracker::default();
 
-        let logger = Fanout1::new((tracker1.clone(),));
-        let _unused = catch_unwind_on_thread(&logger, |mut logger| {
+        let handler = Fanout1::new((tracker1.clone(),));
+        let mut logger = Logger::new(handler);
+        let _unused = catch_unwind_on_thread(move || {
             logger.panic(FATAL_DESC, None);
         })
         .unwrap_err();
         assert_eq!(tracker1.take_events(), ["panic"]);
 
-        let logger = Fanout2::new((tracker1.clone(), tracker2.clone()));
-        let _unused = catch_unwind_on_thread(&logger, |mut logger| {
+        let handler = Fanout2::new((tracker1.clone(), tracker2.clone()));
+        let mut logger = Logger::new(handler);
+        let _unused = catch_unwind_on_thread(move || {
             logger.panic(FATAL_DESC, None);
         })
         .unwrap_err();
         assert_eq!(tracker1.take_events(), ["panic"]);
         assert_eq!(tracker2.take_events(), [""; 0]);
 
-        let logger = Fanout4::new((
+        let handler = Fanout4::new((
             tracker1.clone(),
             tracker2.clone(),
             tracker3.clone(),
             tracker4.clone(),
         ));
-        let _unused = catch_unwind_on_thread(&logger, |mut logger| {
+        let mut logger = Logger::new(handler);
+        let _unused = catch_unwind_on_thread(move || {
             logger.panic(FATAL_DESC, None);
         })
         .unwrap_err();
@@ -2299,11 +2325,12 @@ mod tests {
         assert_eq!(tracker3.take_events(), [""; 0]);
         assert_eq!(tracker4.take_events(), [""; 0]);
 
-        let logger = Fanout2::new((
+        let handler = Fanout2::new((
             Fanout2::new((tracker1.clone(), tracker2.clone())),
-            BorrowingFanout2::new((tracker3.clone(), tracker4.clone())),
+            Fanout2::new((tracker3.clone(), tracker4.clone())),
         ));
-        let _unused = catch_unwind_on_thread(&logger, |mut logger| {
+        let mut logger = Logger::new(handler);
+        let _unused = catch_unwind_on_thread(move || {
             logger.panic(FATAL_DESC, None);
         })
         .unwrap_err();

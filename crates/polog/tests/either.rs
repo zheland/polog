@@ -3,12 +3,12 @@
 
 use either_1::Either;
 use polog::{
-    BaseHandler, BorrowingHandler, Descriptor, Discard, Handler, Level, Logger, SpanKind,
+    ArgsSlot, BaseHandler, Descriptor, Discard, Handler, Level, Logger, SpanIdGenerator,
     log_descriptor_ref,
 };
 use polog_test_helpers::check_handler;
 use polog_test_helpers::panic::catch_unwind_on_thread;
-use polog_util_test_helpers::tracker::Tracker;
+use polog_test_helpers::tracker::Tracker;
 
 #[test]
 fn test_either() {
@@ -30,7 +30,7 @@ fn test_either() {
     let span = polog::info_span!(&mut logger, "Span");
     drop(span);
 
-    let mut handler: Either<Tracker, Discard> = Either::Left(tracker.clone());
+    let handler: Either<Tracker, Discard> = Either::Left(tracker.clone());
     let mut logger = Logger::new(handler);
 
     polog::info!(&mut logger, "Message");
@@ -48,24 +48,19 @@ fn test_either() {
 fn test_either_low_level() {
     const TRACE_DESC: &Descriptor = log_descriptor_ref!(Level::Trace, "Message");
 
-    let tracker = Tracker::default();
-    let logger1: Either<Tracker, Tracker> = Either::Left(tracker.clone());
-    let logger2: Either<Tracker, Tracker> = Either::Right(tracker.clone());
+    let span_id_generator = SpanIdGenerator::new();
+    let span_id = span_id_generator.generate();
 
-    for (mut logger, context) in [(logger1, Either::Left(())), (logger2, Either::Right(()))] {
-        let span_id = logger.span_id_generator();
+    let tracker = Tracker::default();
+    let handler1: Either<Tracker, Tracker> = Either::Left(tracker.clone());
+    let handler2: Either<Tracker, Tracker> = Either::Right(tracker.clone());
+
+    for handler in [handler1, handler2] {
         assert_eq!(tracker.take_events(), ["generate_span_id"]);
 
-        logger.log(TRACE_DESC, &mut (), None, context);
-        logger.log_static(TRACE_DESC, (), None, context);
-        logger.log_borrowed(TRACE_DESC, &(), None, &context);
-        logger.log(TRACE_DESC, &mut (), None, context);
-        logger.enter_span(TRACE_DESC, &mut (), None, span_id, context);
-        logger.exit_span(TRACE_DESC, span_id, ());
-        logger.enter_span_static(TRACE_DESC, (), None, span_id, context);
-        logger.exit_span(TRACE_DESC, span_id, ());
-        logger.enter_span_borrowed(TRACE_DESC, &(), None, span_id, &context);
-        logger.exit_span(TRACE_DESC, span_id, ());
+        handler.log(TRACE_DESC, &mut ArgsSlot(Some(())), None, ());
+        handler.enter_span(TRACE_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
+        handler.exit_span(TRACE_DESC, span_id, ());
         assert_eq!(
             tracker.take_events(),
             [
@@ -82,12 +77,12 @@ fn test_either_low_level() {
             ]
         );
 
-        logger.enter_span(TRACE_DESC, &mut (), None, span_id, context);
-        logger.enter_poll_span(TRACE_DESC, span_id, ());
-        logger.pending_poll_span(TRACE_DESC, span_id, ());
-        logger.enter_poll_span(TRACE_DESC, span_id, ());
-        logger.ready_poll_span(TRACE_DESC, span_id, ());
-        logger.exit_span(TRACE_DESC, span_id, ());
+        handler.enter_span(TRACE_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
+        handler.enter_poll_span(TRACE_DESC, span_id, ());
+        handler.pending_poll_span(TRACE_DESC, span_id, ());
+        handler.enter_poll_span(TRACE_DESC, span_id, ());
+        handler.ready_poll_span(TRACE_DESC, span_id, ());
+        handler.exit_span(TRACE_DESC, span_id, ());
         assert_eq!(
             tracker.take_events(),
             [
@@ -100,31 +95,8 @@ fn test_either_low_level() {
             ]
         );
 
-        check_handler::check_basic_handler_fns(&mut logger);
+        check_handler::check_basic_handler_fns(&handler);
         drop(tracker.take_events());
-    }
-}
-
-#[test]
-fn test_either_low_level_noop_misused_context() {
-    const TRACE_DESC: &Descriptor = log_descriptor_ref!(Level::Trace, "Message");
-
-    let tracker = Tracker::default();
-    let logger1: Either<Tracker, Tracker> = Either::Left(tracker.clone());
-    let logger2: Either<Tracker, Tracker> = Either::Right(tracker.clone());
-
-    for (mut logger, context) in [(logger1, Either::Right(())), (logger2, Either::Left(()))] {
-        let span_id = logger.span_id_generator();
-        assert_eq!(tracker.take_events(), ["generate_span_id"]);
-
-        logger.log(TRACE_DESC, &mut (), None, context);
-        logger.log_static(TRACE_DESC, (), None, context);
-        logger.log_borrowed(TRACE_DESC, &(), None, &context);
-        logger.log(TRACE_DESC, &mut (), None, context);
-        logger.enter_span(TRACE_DESC, &mut (), None, span_id, context);
-        logger.enter_span_static(TRACE_DESC, (), None, span_id, context);
-        logger.enter_span_borrowed(TRACE_DESC, &(), None, span_id, &context);
-        assert_eq!(tracker.take_events(), [""; 0]);
     }
 }
 
@@ -136,7 +108,7 @@ fn test_either_flush_and_panic_predicate() {
     let logger1: Either<Tracker, Tracker> = Either::Left(tracker.clone());
     let logger2: Either<Tracker, Tracker> = Either::Right(tracker.clone());
 
-    for mut logger in [logger1, logger2] {
+    for logger in [logger1, logger2] {
         logger.flush_blocking();
         logger.flush_on_panic();
         assert_eq!(
@@ -159,7 +131,7 @@ fn test_either_panic() {
     let logger2: Either<Tracker, Tracker> = Either::Right(tracker.clone());
 
     for logger in [logger1, logger2] {
-        let _unused = catch_unwind_on_thread(|| {
+        let _unused = catch_unwind_on_thread(move || {
             logger.panic(FATAL_DESC, None);
         })
         .unwrap_err();

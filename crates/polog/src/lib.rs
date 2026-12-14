@@ -2276,7 +2276,6 @@ extern crate alloc;
 extern crate std;
 
 mod args;
-mod args_slot;
 mod descriptor;
 mod fmt;
 mod handler;
@@ -2291,7 +2290,6 @@ mod send;
 mod span;
 
 pub use args::*;
-pub use args_slot::*;
 pub use descriptor::*;
 pub use fmt::*;
 pub use handler::*;

@@ -2,6 +2,7 @@
 
 #[cfg(feature = "alloc")]
 use polog::Handler;
+use polog::Logger;
 
 use crate::util::MaybeStaticStr;
 use crate::{
@@ -18,38 +19,44 @@ use crate::{
 ///
 /// [`polog::Handler`]: polog::Handler
 /// [`log::Log`]: log_0_4::Log
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default, Debug)]
-pub struct LogBridge<H> {
-    handler: H,
+#[derive(Debug)]
+pub struct LogBridge<H>
+where
+    H: 'static + Send + Sync + Handler<()>,
+{
+    logger: Logger<H>,
 }
 
-impl<H> LogBridge<H> {
+impl<H> LogBridge<H>
+where
+    H: 'static + Send + Sync + Handler<()>,
+{
     /// Creates a new bridge from `log` 0.4.x to `polog`.
     #[inline]
     #[must_use]
-    pub const fn new(handler: H) -> Self {
-        Self { handler }
+    pub const fn new(logger: Logger<H>) -> Self {
+        Self { logger }
     }
 
-    /// Returns a reference to the wrapped handler.
+    /// Returns a reference to the wrapped logger.
     #[inline]
     #[must_use]
-    pub const fn handler(&self) -> &H {
-        &self.handler
+    pub const fn logger(&self) -> &Logger<H> {
+        &self.logger
     }
 
-    /// Returns a mutable reference to the wrapped handler.
+    /// Returns a mutable reference to the wrapped logger.
     #[inline]
     #[must_use]
-    pub const fn handler_mut(&mut self) -> &mut H {
-        &mut self.handler
+    pub const fn logger_mut(&mut self) -> &mut Logger<H> {
+        &mut self.logger
     }
 
-    /// Consumes the middleware, returning the wrapped handler.
+    /// Consumes the middleware, returning the wrapped logger.
     #[inline]
     #[must_use]
-    pub fn into_handler(self) -> H {
-        self.handler
+    pub fn into_logger(self) -> Logger<H> {
+        self.logger
     }
 
     /// Consumes and registers this `LogBridge` as the process-wide `log`
@@ -65,11 +72,11 @@ impl<H> LogBridge<H> {
     #[inline]
     pub fn try_install_global(self) -> Result<(), log_0_4::SetLoggerError>
     where
-        H: Handler<()> + ExternalHandler<()>,
+        H: 'static + Send + Sync + Handler<()> + ExternalHandler<()>,
     {
         use alloc::boxed::Box;
 
-        let max_level = self.handler.max_level_external();
+        let max_level = self.logger.handler().max_level_external();
         let max_level = conv::log_0_4::level_filter_into_foreign_approx(max_level);
         log_0_4::set_max_level(max_level);
         log_0_4::set_boxed_logger(Box::new(self))
@@ -85,19 +92,19 @@ where
     // This method isn't called automatically by the `log!` macros.
     #[inline]
     fn enabled(&self, metadata: &log_0_4::Metadata<'_>) -> bool {
-        H::is_enabled_external(&self.handler, metadata)
+        H::is_enabled_external(self.logger.handler(), metadata)
     }
 
     #[inline]
     fn log(&self, record: &log_0_4::Record<'_>) {
-        if H::is_enabled_external(&self.handler, record) {
-            H::log_external(&mut self.handler.clone(), record, record, None, ());
+        if H::is_enabled_external(self.logger.handler(), record) {
+            H::log_external(self.logger.handler(), record, record, None, ());
         }
     }
 
     #[inline]
     fn flush(&self) {
-        H::flush_blocking(&mut self.handler.clone());
+        H::flush_blocking(self.logger.handler());
     }
 }
 
@@ -300,13 +307,15 @@ where
 
 #[cfg(test)]
 mod tests {
+    use polog::Logger;
+
     use crate::bridges::log_0_4::LogBridge;
 
     #[test]
     fn test_log_bridge_accessors() {
-        let mut enricher = LogBridge::new(123);
-        assert_eq!(enricher.handler(), &123);
-        assert_eq!(enricher.handler_mut(), &123);
-        assert_eq!(enricher.into_handler(), 123);
+        let mut enricher = LogBridge::new(Logger::new(polog::Discard));
+        assert_eq!(enricher.logger().handler(), &polog::Discard);
+        assert_eq!(enricher.logger_mut().handler(), &polog::Discard);
+        assert_eq!(enricher.into_logger().handler(), &polog::Discard);
     }
 }

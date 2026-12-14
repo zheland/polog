@@ -3,9 +3,9 @@ use polog::{
 };
 
 #[inline]
-pub fn check_basic_handler_fns<H>(handler: H)
+pub fn check_basic_handler_fns<H>(handler: &H)
 where
-    H: 'static + Send + Sync + Handler<()>,
+    H: ?Sized + 'static + Send + Sync + Handler<()>,
 {
     const PANIC_DESC: &Descriptor = log_descriptor_ref!(Level::Fatal, "Message");
 
@@ -49,9 +49,14 @@ where
     handler.ready_poll_span(INFO_DESC, span_id1, ());
 
     handler.exit_span(INFO_DESC, span_id1, ());
+}
 
-    let mut logger = Logger::new(handler);
-    polog::info!(&mut logger, "First"; key1 = "value1", key2 = 123);
-    let mut span = polog::info_span!(&mut logger, "Second"; key1 = ? (123, 234));
-    polog::info!(&mut span, "Third"; 1 + 2 + 3);
+#[inline]
+pub fn check_basic_logger_fns<H>(logger: &Logger<H>)
+where
+    H: ?Sized + 'static + Send + Sync + Handler<()>,
+{
+    polog::info!(logger, "First"; key1 = "value1", key2 = 123);
+    let span = polog::info_span!(logger, "Second"; key1 = ? (123, 234));
+    polog::info!(&span, "Third"; 1 + 2 + 3);
 }

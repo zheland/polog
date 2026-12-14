@@ -8,13 +8,15 @@ use std::sync::Arc;
 #[inline]
 pub fn catch_unwind_on_thread<F, T>(func: F) -> Result<T, String>
 where
-    F: 'static + Send + FnOnce() -> T,
-    T: 'static + Send,
+    F: Send + FnOnce() -> T,
+    T: Send,
 {
-    let handle = std::thread::spawn(func);
-    handle
-        .join()
-        .map_err(|err| try_any_as_str(&*err).unwrap().to_owned())
+    std::thread::scope(|scope| {
+        let handle = scope.spawn(func);
+        handle
+            .join()
+            .map_err(|err| try_any_as_str(&*err).unwrap().to_owned())
+    })
 }
 
 #[expect(clippy::option_if_let_else, reason = "better readability")]

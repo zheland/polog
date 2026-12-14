@@ -18,11 +18,11 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use polog::{
-    BaseHandler, ContextArgs, Descriptor, Handler, Level, LevelFilter, LogArgs, SharedHandler,
-    SpanId, SpanIdGenerator, SpanKind, StaticLogArgs,
+    BaseHandler, ContextArgs, Descriptor, Handler, Level, LevelFilter, SpanId, SpanIdGenerator,
+    TypeErasedLogArgs,
 };
 
-use crate::args::{TypeErasedArcLogArgs, TypeErasedArgs};
+use crate::args::TypeErasedArgs;
 use crate::{
     BaseExternalHandler, ExternalArgs, ExternalDescriptor, ExternalHandler, TypeErasedExternalArgs,
     TypeErasedExternalDescriptor,
@@ -340,8 +340,8 @@ impl<H, Context, CustomEvent, CustomHandler>
                     args,
                     context,
                 } => {
-                    if let Some(context) = self.handler.try_enable(descriptor, context) {
-                        <H as Handler<Context>>::log_static(
+                    if self.handler.is_enabled(descriptor, &context) {
+                        <H as Handler<Context>>::log(
                             &mut self.handler,
                             descriptor,
                             args,
@@ -359,14 +359,13 @@ impl<H, Context, CustomEvent, CustomHandler>
                     span_kind,
                     context,
                 } => {
-                    if let Some(context) = self.handler.try_enable(descriptor, context) {
-                        <H as Handler<Context>>::enter_span_static(
+                    if self.handler.is_enabled(descriptor, &context) {
+                        <H as Handler<Context>>::enter_span(
                             &mut self.handler,
                             descriptor,
                             args,
                             parent_span_id,
                             span_id,
-                            span_kind,
                             context,
                         );
                     } else {
@@ -381,8 +380,7 @@ impl<H, Context, CustomEvent, CustomHandler>
                     context,
                 } => {
                     if !disabled_spans.remove(&span_id) {
-                        self.handler
-                            .exit_span(descriptor, span_id, span_kind, context);
+                        self.handler.exit_span(descriptor, span_id, context);
                     }
                 }
 
@@ -577,8 +575,9 @@ impl<H, Context, CustomEvent, CustomHandler>
                 keys: &["num_events_dropped"],
             );
             let args = polog::locate_and_parse_values!(num_events_dropped);
-            if let Some(context) = self.handler.try_enable(descriptor, ()) {
-                self.handler.log(descriptor, args, None, context);
+            let mut args = polog::ArgsSlot(Some(args));
+            if self.handler.is_enabled(descriptor, &()) {
+                self.handler.log(descriptor, &mut args, None, ());
             }
         }
     }
@@ -863,18 +862,11 @@ impl<Context, CustomEvent> OffloaderHandle<Context, CustomEvent> {
     }
 
     #[inline]
-    fn exit_span_by_ref(
-        &self,
-        descriptor: &'static Descriptor,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: Context,
-    ) {
+    fn exit_span_by_ref(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context) {
         self.send_with_backpressure(
             Event::ExitSpan {
                 descriptor,
                 span_id,
-                span_kind,
                 context,
             },
             None,
@@ -942,7 +934,7 @@ impl<Context, CustomEvent> OffloaderHandle<Context, CustomEvent> {
     ) where
         Args: LogArgs<'a>,
     {
-        let args: TypeErasedArcLogArgs = TypeErasedArgs(Arc::new(args.into_sendable()));
+        let args: TypeErasedLogArgs = TypeErasedArgs(Arc::new(args.into_sendable()));
         self.send_with_backpressure(
             Event::Log {
                 descriptor,
@@ -966,7 +958,7 @@ impl<Context, CustomEvent> OffloaderHandle<Context, CustomEvent> {
     ) where
         Args: LogArgs<'a>,
     {
-        let args: TypeErasedArcLogArgs = TypeErasedArgs(Arc::new(args.into_sendable()));
+        let args: TypeErasedLogArgs = TypeErasedArgs(Arc::new(args.into_sendable()));
         self.send_with_backpressure(
             Event::EnterSpan {
                 descriptor,
@@ -990,7 +982,7 @@ impl<Context, CustomEvent> OffloaderHandle<Context, CustomEvent> {
     ) where
         Args: StaticLogArgs,
     {
-        let args: TypeErasedArcLogArgs = TypeErasedArgs(Arc::new(args));
+        let args: TypeErasedLogArgs = TypeErasedArgs(Arc::new(args));
         self.send_with_backpressure(
             Event::Log {
                 descriptor,
@@ -1014,7 +1006,7 @@ impl<Context, CustomEvent> OffloaderHandle<Context, CustomEvent> {
     ) where
         Args: StaticLogArgs,
     {
-        let args: TypeErasedArcLogArgs = TypeErasedArgs(Arc::new(args));
+        let args: TypeErasedLogArgs = TypeErasedArgs(Arc::new(args));
         self.send_with_backpressure(
             Event::EnterSpan {
                 descriptor,
@@ -1793,22 +1785,20 @@ where
 enum Event<Context, CustomEvent> {
     Log {
         descriptor: &'static Descriptor,
-        args: TypeErasedArcLogArgs,
+        args: Arc<TypeErasedLogArgs>,
         span_id: Option<SpanId>,
         context: Context,
     },
     EnterSpan {
         descriptor: &'static Descriptor,
-        args: TypeErasedArcLogArgs,
+        args: Arc<TypeErasedLogArgs>,
         parent_span_id: Option<SpanId>,
         span_id: SpanId,
-        span_kind: SpanKind,
         context: Context,
     },
     ExitSpan {
         descriptor: &'static Descriptor,
         span_id: SpanId,
-        span_kind: SpanKind,
         context: Context,
     },
     EnterPollSpan {

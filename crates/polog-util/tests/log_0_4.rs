@@ -2,20 +2,21 @@
 #![allow(unused_crate_dependencies, reason = "okay in tests")]
 #![expect(clippy::unwrap_used, reason = "okay in tests")]
 
-use polog_test_helpers::tracker::Tracker;
-use polog_test_helpers::{check_external_handler, check_handler};
+use polog_test_helpers::check_handler;
 use polog_util::bridges::log_0_4::LogBridge;
 use polog_util::delegators::log_0_4::{ViaLog, ViaLogFlags};
+use polog_util_test_helpers::check_external_handler;
+use polog_util_test_helpers::tracker::Tracker;
 
 #[test]
 fn test_log_global() {
     let tracker = Tracker::default();
     tracker.set_details_enabled(true);
-    LogBridge::new(tracker.clone())
+    LogBridge::new(Logger::new(tracker.clone()))
         .try_install_global()
         .unwrap();
 
-    let mut logger = ViaLog::new(log_0_4::logger(), ViaLogFlags::all());
+    let mut logger = Logger::new(ViaLog::new(log_0_4::logger(), ViaLogFlags::all()));
 
     polog::info!(&mut logger, "Info"; key = "value");
     assert_eq!(
@@ -73,9 +74,7 @@ fn test_log_global() {
         ]
     );
 
-    check_handler::check_basic_dyn_handler_fns(&mut logger);
-    check_handler::check_basic_handler_fns(&mut logger, Some(&()));
-    check_handler::check_basic_borrowing_handler_fns(&mut logger, Some(&()));
-    check_handler::check_basic_shared_handler_fns(&mut logger);
-    check_external_handler::check_external_handler_fns(&mut logger, &());
+    check_handler::check_basic_handler_fns(logger.handler());
+    check_handler::check_basic_logger_fns(&logger);
+    check_external_handler::check_external_handler_fns(&logger);
 }

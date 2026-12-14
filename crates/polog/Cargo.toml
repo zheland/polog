@@ -34,8 +34,8 @@ test-util = []
 either-1 = { package = "either", version = "1", default-features = false, optional = true }
 
 [dev-dependencies]
+parking_lot = { version = "0.13.0", default-features = false }
 polog-test-helpers = { workspace = true }
-polog-util-test-helpers = { workspace = true }
 tokio = { version = "1.54.1", default-features = false, features = [ "macros", "rt", "rt-multi-thread", "sync" ] }
 tracing = { version = "0.1.44", default-features = false }
 

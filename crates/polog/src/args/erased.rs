@@ -3,7 +3,7 @@ use core::fmt::{self, Display};
 #[cfg(feature = "alloc")]
 use alloc::sync::Arc;
 
-use crate::{DynDisplayableMixedArgs, DynMixedArgs, IntoSendable, MixedArgs, private};
+use crate::{Args, DynArgs, DynDisplayableArgs, IntoSendable, private};
 
 /// An `Option`-like slot holding a heterogeneous argument tuple.
 ///
@@ -28,9 +28,18 @@ pub struct ArgsSlot<T>(pub Option<T>);
 /// Unlike [`ArgsSlot`], `SharedArgsSlot` is not `Copy` (it holds an `Arc`),
 /// but cloning it only bumps a refcount.
 #[derive(Clone, Default)]
-pub struct SharedArgsSlot(
-    pub Option<Arc<dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>>>,
-);
+pub struct SharedDisplayableArgsSlot(pub Option<SharedDisplayableArgs>);
+
+/// The already-converted argument tuple, erased to its object-safe
+/// [`DynDisplayableArgs`] view.
+///
+/// `'static + Send + Sync` is what makes it safe to hand to a worker on
+/// another thread.
+/// `Arc` is what makes it safe to hand the *same* tuple to several destinations
+/// at once.
+/// Fanout clones one `Arc` per branch.
+/// An offloader holds one reference per in-flight event.
+pub type SharedDisplayableArgs = Arc<dyn 'static + Send + Sync + DynDisplayableArgs<'static>>;
 
 /// Object-safe conversion of a borrowed argument tuple into a
 /// `'static + Send + Sync` form suitable for deferred (off-thread) formatting.
@@ -43,19 +52,19 @@ pub struct SharedArgsSlot(
 ///   no-op aside from moving the `Arc` out.
 ///
 /// Handlers that format the arguments in place never call this method.
-pub trait TakeSendable<'a>: private::Sealed {
+pub trait TakeSharedDisplayableArgs<'a>: private::Sealed {
     /// Takes the tuple into an `Arc`-shared sendable form.
     ///
     /// Fanout middleware clones the returned `Arc` per branch; an offloader
     /// sends it as-is to the worker.
     #[cfg(feature = "alloc")]
     #[must_use]
-    fn take_sendable(&mut self) -> SharedArgsSlot;
+    fn take_shared_displayable_args(&mut self) -> SharedDisplayableArgsSlot;
 }
 
-impl<T> MixedArgs for ArgsSlot<T>
+impl<T> Args for ArgsSlot<T>
 where
-    T: MixedArgs,
+    T: Args,
 {
     #[inline]
     fn num_args(&self) -> usize {
@@ -90,17 +99,17 @@ where
     }
 }
 
-impl MixedArgs for SharedArgsSlot {
+impl Args for SharedDisplayableArgsSlot {
     #[inline]
     fn num_args(&self) -> usize {
-        self.0.as_ref().map_or(0, MixedArgs::num_args)
+        self.0.as_ref().map_or(0, Args::num_args)
     }
 
     #[inline]
     fn nth_arg_type_metadata(&self, index: usize) -> Option<crate::TypeMetadata> {
         self.0
             .as_ref()
-            .and_then(|args| MixedArgs::nth_arg_type_metadata(args, index))
+            .and_then(|args| Args::nth_arg_type_metadata(args, index))
     }
 
     #[inline]
@@ -110,7 +119,7 @@ impl MixedArgs for SharedArgsSlot {
     {
         self.0
             .as_ref()
-            .and_then(|args| MixedArgs::nth_static_arg_type_metadata(args, index))
+            .and_then(|args| Args::nth_static_arg_type_metadata(args, index))
     }
 
     #[inline]
@@ -120,13 +129,13 @@ impl MixedArgs for SharedArgsSlot {
     {
         self.0
             .as_ref()
-            .and_then(|args| MixedArgs::nth_arg_as_dyn_any(args, index))
+            .and_then(|args| Args::nth_arg_as_dyn_any(args, index))
     }
 }
 
-impl<'a, T> DynMixedArgs<dyn 'a + Display> for ArgsSlot<T>
+impl<'a, T> DynArgs<dyn 'a + Display> for ArgsSlot<T>
 where
-    T: DynMixedArgs<dyn 'a + Display>,
+    T: DynArgs<dyn 'a + Display>,
 {
     #[inline]
     fn nth_dyn(&self, index: usize) -> Option<&(dyn 'a + Display)> {
@@ -134,18 +143,18 @@ where
     }
 }
 
-impl<'a> DynMixedArgs<dyn 'a + Display> for SharedArgsSlot {
+impl<'a> DynArgs<dyn 'a + Display> for SharedDisplayableArgsSlot {
     #[inline]
     fn nth_dyn(&self, index: usize) -> Option<&(dyn 'a + Display)> {
         self.0
             .as_ref()
-            .and_then(|args| DynMixedArgs::nth_dyn(args, index))
+            .and_then(|args| DynArgs::nth_dyn(args, index))
     }
 }
 
-impl<'a, T> DynDisplayableMixedArgs<'a> for ArgsSlot<T>
+impl<'a, T> DynDisplayableArgs<'a> for ArgsSlot<T>
 where
-    T: DynDisplayableMixedArgs<'a>,
+    T: DynDisplayableArgs<'a>,
 {
     #[inline]
     fn dyn_display_fmt_nth(
@@ -159,7 +168,7 @@ where
     }
 }
 
-impl DynDisplayableMixedArgs<'_> for SharedArgsSlot {
+impl DynDisplayableArgs<'_> for SharedDisplayableArgsSlot {
     #[inline]
     fn dyn_display_fmt_nth(
         &self,
@@ -168,41 +177,41 @@ impl DynDisplayableMixedArgs<'_> for SharedArgsSlot {
     ) -> Option<Result<(), fmt::Error>> {
         self.0
             .as_ref()
-            .and_then(|args| DynDisplayableMixedArgs::dyn_display_fmt_nth(args, writer, index))
+            .and_then(|args| DynDisplayableArgs::dyn_display_fmt_nth(args, writer, index))
     }
 }
 
-impl<'a, T> TakeSendable<'a> for ArgsSlot<T>
+impl<'a, T> TakeSharedDisplayableArgs<'a> for ArgsSlot<T>
 where
-    T: 'a + DynDisplayableMixedArgs<'a> + IntoSendable,
-    T::Sendable: DynDisplayableMixedArgs<'static>,
+    T: 'a + DynDisplayableArgs<'a> + IntoSendable,
+    T::Sendable: DynDisplayableArgs<'static>,
 {
     #[cfg(feature = "alloc")]
     #[inline]
-    fn take_sendable(&mut self) -> SharedArgsSlot {
-        SharedArgsSlot(self.0.take().map(
-            |value| -> Arc<dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>> {
+    fn take_shared_displayable_args(&mut self) -> SharedDisplayableArgsSlot {
+        SharedDisplayableArgsSlot(self.0.take().map(
+            |value| -> Arc<dyn 'static + Send + Sync + DynDisplayableArgs<'static>> {
                 Arc::new(value.into_sendable())
             },
         ))
     }
 }
 
-impl TakeSendable<'_> for SharedArgsSlot {
+impl TakeSharedDisplayableArgs<'_> for SharedDisplayableArgsSlot {
     #[cfg(feature = "alloc")]
     #[inline]
-    fn take_sendable(&mut self) -> SharedArgsSlot {
+    fn take_shared_displayable_args(&mut self) -> SharedDisplayableArgsSlot {
         Self(self.0.take())
     }
 }
 
 impl<T> private::Sealed for ArgsSlot<T> {}
-impl private::Sealed for SharedArgsSlot {}
+impl private::Sealed for SharedDisplayableArgsSlot {}
 
-impl fmt::Debug for SharedArgsSlot {
+impl fmt::Debug for SharedDisplayableArgsSlot {
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        struct Fmt<'a>(&'a (dyn 'static + Send + Sync + DynDisplayableMixedArgs<'static>));
+        struct Fmt<'a>(&'a (dyn 'static + Send + Sync + DynDisplayableArgs<'static>));
 
         impl fmt::Debug for Fmt<'_> {
             #[inline]

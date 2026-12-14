@@ -343,7 +343,13 @@ macro_rules! propagate_external_handler_impl {
                 Desc: ExternalDescriptor,
                 Args: ExternalArgs,
             {
-                <$via as ExternalHandler<Context>>::log_external(&mut $expr, descriptor, args, span_id, context);
+                <$via as ExternalHandler<Context>>::log_external(
+                    &$expr,
+                    descriptor,
+                    args,
+                    span_id,
+                    context,
+                );
             }
 
             #[inline]
@@ -359,7 +365,7 @@ macro_rules! propagate_external_handler_impl {
                 Args: ExternalArgs,
             {
                 <$via as ExternalHandler<Context>>::new_span_external(
-                    &mut $expr,
+                    &$expr,
                     descriptor,
                     args,
                     parent_span_id,
@@ -381,7 +387,7 @@ macro_rules! propagate_external_handler_impl {
                 Args: ExternalArgs,
             {
                 <$via as ExternalHandler<Context>>::enter_span_external(
-                    &mut $expr,
+                    &$expr,
                     descriptor,
                     args,
                     parent_span_id,
@@ -399,7 +405,12 @@ macro_rules! propagate_external_handler_impl {
             ) where
                 Desc: ExternalDescriptor,
             {
-                <$via as ExternalHandler<Context>>::exit_span_external(&mut $expr, descriptor, span_id, context);
+                <$via as ExternalHandler<Context>>::exit_span_external(
+                    &$expr,
+                    descriptor,
+                    span_id,
+                    context,
+                );
             }
 
             #[inline]
@@ -411,7 +422,12 @@ macro_rules! propagate_external_handler_impl {
             ) where
                 Desc: ExternalDescriptor,
             {
-                <$via as ExternalHandler<Context>>::close_span_external(&mut $expr, descriptor, span_id, context);
+                <$via as ExternalHandler<Context>>::close_span_external(
+                    &$expr,
+                    descriptor,
+                    span_id,
+                    context,
+                );
             }
 
             #[inline]
@@ -425,7 +441,13 @@ macro_rules! propagate_external_handler_impl {
                 Desc: ExternalDescriptor,
                 Args: ExternalArgs,
             {
-                <$via as ExternalHandler<Context>>::record_span_external(&mut $expr, descriptor, args, span_id, context);
+                <$via as ExternalHandler<Context>>::record_span_external(
+                    &$expr,
+                    descriptor,
+                    args,
+                    span_id,
+                    context,
+                );
             }
 
             #[inline]
@@ -439,7 +461,7 @@ macro_rules! propagate_external_handler_impl {
                 Desc: ExternalDescriptor,
             {
                 <$via as ExternalHandler<Context>>::link_span_external(
-                    &mut $expr,
+                    &$expr,
                     descriptor,
                     followed_span_id,
                     follower_span_id,
@@ -639,10 +661,10 @@ mod either_1_impls {
         {
             match self {
                 Self::Left(handler) => {
-                    H1::log_external(&mut *handler, descriptor, args, span_id, context);
+                    H1::log_external(handler, descriptor, args, span_id, context);
                 }
                 Self::Right(handler) => {
-                    H2::log_external(&mut *handler, descriptor, args, span_id, context);
+                    H2::log_external(handler, descriptor, args, span_id, context);
                 }
             }
         }
@@ -662,7 +684,7 @@ mod either_1_impls {
             match self {
                 Self::Left(handler) => {
                     H1::new_span_external(
-                        &mut *handler,
+                        handler,
                         descriptor,
                         args,
                         parent_span_id,
@@ -672,7 +694,7 @@ mod either_1_impls {
                 }
                 Self::Right(handler) => {
                     H2::new_span_external(
-                        &mut *handler,
+                        handler,
                         descriptor,
                         args,
                         parent_span_id,
@@ -698,7 +720,7 @@ mod either_1_impls {
             match self {
                 Self::Left(handler) => {
                     H1::enter_span_external(
-                        &mut *handler,
+                        handler,
                         descriptor,
                         args,
                         parent_span_id,
@@ -708,7 +730,7 @@ mod either_1_impls {
                 }
                 Self::Right(handler) => {
                     H2::enter_span_external(
-                        &mut *handler,
+                        handler,
                         descriptor,
                         args,
                         parent_span_id,
@@ -726,10 +748,10 @@ mod either_1_impls {
         {
             match self {
                 Self::Left(handler) => {
-                    H1::exit_span_external(&mut *handler, descriptor, span_id, context);
+                    H1::exit_span_external(handler, descriptor, span_id, context);
                 }
                 Self::Right(handler) => {
-                    H2::exit_span_external(&mut *handler, descriptor, span_id, context);
+                    H2::exit_span_external(handler, descriptor, span_id, context);
                 }
             }
         }
@@ -741,10 +763,10 @@ mod either_1_impls {
         {
             match self {
                 Self::Left(handler) => {
-                    H1::close_span_external(&mut *handler, descriptor, span_id, context);
+                    H1::close_span_external(handler, descriptor, span_id, context);
                 }
                 Self::Right(handler) => {
-                    H2::close_span_external(&mut *handler, descriptor, span_id, context);
+                    H2::close_span_external(handler, descriptor, span_id, context);
                 }
             }
         }
@@ -762,10 +784,10 @@ mod either_1_impls {
         {
             match self {
                 Self::Left(handler) => {
-                    H1::record_span_external(&mut *handler, descriptor, args, span_id, context);
+                    H1::record_span_external(handler, descriptor, args, span_id, context);
                 }
                 Self::Right(handler) => {
-                    H2::record_span_external(&mut *handler, descriptor, args, span_id, context);
+                    H2::record_span_external(handler, descriptor, args, span_id, context);
                 }
             }
         }
@@ -783,14 +805,14 @@ mod either_1_impls {
         {
             match self {
                 Self::Left(handler) => H1::link_span_external(
-                    &mut *handler,
+                    handler,
                     descriptor,
                     followed_span_id,
                     follower_span_id,
                     context,
                 ),
                 Self::Right(handler) => H2::link_span_external(
-                    &mut *handler,
+                    handler,
                     descriptor,
                     followed_span_id,
                     follower_span_id,

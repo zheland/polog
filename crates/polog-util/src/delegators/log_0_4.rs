@@ -1,7 +1,7 @@
 //! Delegators from `polog` to `log` 0.4.x.
 
 use log_0_4 as log;
-use polog::{BaseHandler, ContextArgs, Descriptor, Handler, LevelFilter, SpanId, SpanIdGenerator};
+use polog::{BaseHandler, ContextArgs, Descriptor, Handler, LevelFilter, SpanId};
 
 use crate::conv::log_0_4::level_into_foreign_approx;
 use crate::util::MaybeStaticStr;
@@ -9,13 +9,6 @@ use crate::{
     BaseExternalHandler, ExternalArgValue, ExternalArgs, ExternalArgsVisitor, ExternalDescriptor,
     ExternalHandler, ExternalMessage, conv,
 };
-
-/// Fallback ID generator used by `ViaLog`.
-///
-/// `log` has no notion of span IDs, so the IDs generated here are only used
-/// to satisfy the [`BaseHandler::generate_span_id`] contract.
-/// They never reach he `log` backend.
-static SPAN_ID_GENERATOR: SpanIdGenerator = SpanIdGenerator::new();
 
 /// A `polog` [`Handler`] and [`ExternalHandler`] adapter over a
 /// [`log::Log`] backend.
@@ -181,7 +174,7 @@ where
     Context: ContextArgs,
 {
     #[inline]
-    fn is_enabled(&self, descriptor: &'static Descriptor, context: &Context) -> bool {
+    fn is_enabled(&self, descriptor: &'static Descriptor, _context: &Context) -> bool {
         is_enabled(&self.handler, descriptor)
     }
 
@@ -190,8 +183,8 @@ where
         &self,
         descriptor: &'static Descriptor,
         args: &mut (dyn '_ + polog::DynLogArgs<'_>),
-        span_id: Option<SpanId>,
-        context: Context,
+        _span_id: Option<SpanId>,
+        _context: Context,
     ) {
         log(&self.handler, descriptor, args);
     }
@@ -201,9 +194,9 @@ where
         &self,
         descriptor: &'static Descriptor,
         args: &mut (dyn '_ + polog::DynLogArgs<'_>),
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        context: Context,
+        _parent_span_id: Option<SpanId>,
+        _span_id: SpanId,
+        _context: Context,
     ) {
         if self.flags.contains(ViaLogFlags::LOG_ENTER_SPAN) {
             // `log` has no span lifecycle.
@@ -502,16 +495,13 @@ where
     builder.build()
 }
 
-#[derive(Copy, Clone, Debug)]
-struct ArgsVisitor<'a> {
+#[derive(Copy, Clone)]
+struct ArgsVisitor<'a, 'b> {
     keys: &'static [&'static str],
-    values: &'a (dyn 'a + polog::DynLogArgs<'a>),
+    values: &'a (dyn 'b + polog::DynLogArgs<'b>),
 }
 
-impl<'a, 'b> log::kv::Source for ArgsVisitor<'a>
-where
-    'b: 'a,
-{
+impl log::kv::Source for ArgsVisitor<'_, '_> {
     fn visit<'kvs>(
         &'kvs self,
         visitor: &mut dyn log::kv::VisitSource<'kvs>,
@@ -844,7 +834,7 @@ mod tests {
 
     #[expect(clippy::unwrap_used, reason = "okay in tests")]
     async fn test_log_async(tracker: &Tracker) {
-        let mut logger = Logger::new(ViaLog {
+        let mut logger = Logger::new_erased(ViaLog {
             handler: log_0_4::logger(),
             flags: ViaLogFlags::all(),
         });

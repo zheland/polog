@@ -3,11 +3,11 @@
 #![expect(clippy::unimplemented, reason = "okay in tests")]
 #![expect(clippy::unwrap_used, reason = "okay in tests")]
 
-use core::any::type_name;
+use core::mem;
 use std::collections::VecDeque;
-use std::sync::Arc;
 
-use polog::{ContextArgs, SharedHandler};
+use parking_lot::Mutex;
+use polog::{ContextArgs, DynLogArgs, Logger};
 use polog_test_helpers::producers;
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
@@ -20,7 +20,6 @@ enum Event {
         info: EventInfo,
         parent_span_id: Option<polog::SpanId>,
         span_id: polog::SpanId,
-        span_kind: polog::SpanKind,
     },
     Exit {
         span_id: polog::SpanId,
@@ -35,59 +34,86 @@ struct EventInfo {
     pub level: polog::Level,
     pub message: &'static str,
     pub param_names: &'static [&'static str],
-    pub raw_args_type: String,
     pub formatted_args: Vec<String>,
 }
 
-#[derive(Clone, Debug)]
-struct SameThreadLogger(VecDeque<Event>, Arc<polog::SpanIdGenerator>);
+#[derive(Debug)]
+struct SameThreadHandler(Mutex<VecDeque<Event>>);
 
-impl SameThreadLogger {
+impl SameThreadHandler {
     #[inline]
     #[must_use]
-    fn new() -> Self {
-        Self(VecDeque::new(), Arc::new(polog::SpanIdGenerator::new()))
+    const fn new() -> Self {
+        Self(Mutex::new(VecDeque::new()))
     }
 }
 
-impl Default for SameThreadLogger {
+impl Default for SameThreadHandler {
     #[inline]
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl polog::BaseHandler for SameThreadLogger {
+impl polog::BaseHandler for SameThreadHandler {
     #[inline]
-    fn span_id_generator(&self) -> polog::SpanId {
-        self.1.generate()
-    }
+    fn flush_blocking(&self) {}
 
     #[inline]
-    fn flush_blocking(&mut self) {}
-
-    #[inline]
-    fn flush_on_panic(&mut self) {}
+    fn flush_on_panic(&self) {}
 }
 
-impl<Context> polog::Handler<Context> for SameThreadLogger
+impl<Context> polog::Handler<Context> for SameThreadHandler
 where
     Context: ContextArgs,
 {
     #[inline]
-    fn exit_span(
-        &mut self,
-        _descriptor: &'static polog::Descriptor,
-        span_id: polog::SpanId,
-        _span_kind: polog::SpanKind,
+    fn is_enabled(&self, _descriptor: &'static polog::Descriptor, _context: &Context) -> bool {
+        true
+    }
+
+    #[inline]
+    fn log(
+        &self,
+        descriptor: &'static polog::Descriptor,
+        args: &mut (dyn '_ + DynLogArgs<'_>),
+        span_id: Option<polog::SpanId>,
         _context: Context,
     ) {
-        self.0.push_back(Event::Exit { span_id });
+        let info = convert_args_to_event_into(descriptor, args);
+        self.0.lock().push_back(Event::Log { info, span_id });
+    }
+
+    #[inline]
+    fn enter_span(
+        &self,
+        descriptor: &'static polog::Descriptor,
+        args: &mut (dyn '_ + DynLogArgs<'_>),
+        parent_span_id: Option<polog::SpanId>,
+        span_id: polog::SpanId,
+        _context: Context,
+    ) {
+        let info = convert_args_to_event_into(descriptor, &*args);
+        self.0.lock().push_back(Event::Enter {
+            info,
+            parent_span_id,
+            span_id,
+        });
+    }
+
+    #[inline]
+    fn exit_span(
+        &self,
+        _descriptor: &'static polog::Descriptor,
+        span_id: polog::SpanId,
+        _context: Context,
+    ) {
+        self.0.lock().push_back(Event::Exit { span_id });
     }
 
     #[inline]
     fn enter_poll_span(
-        &mut self,
+        &self,
         _descriptor: &'static polog::Descriptor,
         _span_id: polog::SpanId,
         _context: Context,
@@ -97,7 +123,7 @@ where
 
     #[inline]
     fn pending_poll_span(
-        &mut self,
+        &self,
         _descriptor: &'static polog::Descriptor,
         _span_id: polog::SpanId,
         _context: Context,
@@ -107,7 +133,7 @@ where
 
     #[inline]
     fn ready_poll_span(
-        &mut self,
+        &self,
         _descriptor: &'static polog::Descriptor,
         _span_id: polog::SpanId,
         _context: Context,
@@ -116,101 +142,10 @@ where
     }
 }
 
-impl<Context> polog::Handler<Context> for SameThreadLogger
-where
-    Context: ContextArgs,
-{
-    type EnrichedContext = Context;
-
-    #[inline]
-    fn try_enable(
-        &self,
-        _descriptor: &'static polog::Descriptor,
-        context: Context,
-    ) -> Option<Self::EnrichedContext> {
-        Some(context)
-    }
-
-    #[inline]
-    fn log<'a, Args>(
-        &mut self,
-        descriptor: &'static polog::Descriptor,
-        args: Args,
-        span_id: Option<polog::SpanId>,
-        _context: Context,
-    ) where
-        Args: polog::LogArgs<'a>,
-    {
-        let info = convert_args_to_event_into(descriptor, &args);
-        self.0.push_back(Event::Log { info, span_id });
-    }
-
-    #[inline]
-    fn enter_span<'a, Args>(
-        &mut self,
-        descriptor: &'static polog::Descriptor,
-        args: Args,
-        parent_span_id: Option<polog::SpanId>,
-        span_id: polog::SpanId,
-        span_kind: polog::SpanKind,
-        _context: Context,
-    ) where
-        Args: polog::LogArgs<'a>,
-    {
-        let info = convert_args_to_event_into(descriptor, &args);
-        self.0.push_back(Event::Enter {
-            info,
-            parent_span_id,
-            span_id,
-            span_kind,
-        });
-    }
-
-    #[inline]
-    fn log_static<Args>(
-        &mut self,
-        descriptor: &'static polog::Descriptor,
-        args: Args,
-        span_id: Option<polog::SpanId>,
-        _context: Self::EnrichedContext,
-    ) where
-        Args: polog::StaticLogArgs,
-    {
-        let info = convert_args_to_event_into(descriptor, &args);
-        self.0.push_back(Event::Log { info, span_id });
-    }
-
-    #[inline]
-    fn enter_span_static<Args>(
-        &mut self,
-        descriptor: &'static polog::Descriptor,
-        args: Args,
-        parent_span_id: Option<polog::SpanId>,
-        span_id: polog::SpanId,
-        span_kind: polog::SpanKind,
-        _context: Self::EnrichedContext,
-    ) where
-        Args: polog::StaticLogArgs,
-    {
-        let info = convert_args_to_event_into(descriptor, &args);
-        self.0.push_back(Event::Enter {
-            info,
-            parent_span_id,
-            span_id,
-            span_kind,
-        });
-    }
-}
-
-impl<Context> SharedHandler<Context> for SameThreadLogger where Context: ContextArgs {}
-
-fn convert_args_to_event_into<'a, Args>(
+fn convert_args_to_event_into(
     descriptor: &'static polog::Descriptor,
-    args: &Args,
-) -> EventInfo
-where
-    Args: polog::DisplayableMixedArgs<'a>,
-{
+    args: &(dyn '_ + DynLogArgs<'_>),
+) -> EventInfo {
     let polog::Descriptor {
         kind: _,
         location,
@@ -224,11 +159,10 @@ where
     let formatted_args = (0..args.num_args())
         .map(|n| {
             let mut string = String::new();
-            args.display_fmt_nth(&mut string, n).unwrap().unwrap();
+            args.dyn_display_fmt_nth(&mut string, n).unwrap().unwrap();
             string
         })
         .collect();
-    let raw_args_type = type_name::<Args>().replace("polog::args::Arg", "@");
     EventInfo {
         location,
         module_path,
@@ -236,7 +170,6 @@ where
         level: *level,
         message,
         param_names,
-        raw_args_type,
         formatted_args,
     }
 }
@@ -247,14 +180,15 @@ where
 )]
 #[test]
 fn test_same_thread_log() {
-    let mut logger = SameThreadLogger::new();
+    let logger = Logger::new(SameThreadHandler::new());
     let file = producers::FILE;
     let base_line = producers::PRODUCE_LOGS_BASE_LINE;
-    producers::produce_logs(&mut logger, polog::Level::Error);
-    let mut entries = logger.0.into_iter();
+    producers::produce_logs(&logger, polog::Level::Error);
+    let events = mem::take(&mut *logger.handler().0.lock());
+    let mut events = events.into_iter();
 
     assert_eq!(
-        entries.next().unwrap(),
+        events.next().unwrap(),
         Event::Log {
             info: EventInfo {
                 location: (file, base_line + 1, 5),
@@ -263,7 +197,6 @@ fn test_same_thread_log() {
                 level: polog::Level::Error,
                 message: "Oh no!",
                 param_names: &["not", "STATIC_VALUE"],
-                raw_args_type: "(@<&str>, @<&str>)".to_owned(),
                 formatted_args: vec!["again".to_owned(), "static".to_owned()],
             },
             span_id: None,
@@ -271,7 +204,7 @@ fn test_same_thread_log() {
     );
 
     assert_eq!(
-        entries.next().unwrap(),
+        events.next().unwrap(),
         Event::Log {
             info: EventInfo {
                 location: (file, base_line + 2, 5),
@@ -280,7 +213,6 @@ fn test_same_thread_log() {
                 level: polog::Level::Warn,
                 message: "Sigh!",
                 param_names: &["temp"],
-                raw_args_type: "(@<polog::send::wrappers::Temporary<&str>>,)".to_owned(),
                 formatted_args: vec!["l1".to_owned()],
             },
             span_id: None,
@@ -288,7 +220,7 @@ fn test_same_thread_log() {
     );
 
     assert_eq!(
-        entries.next().unwrap(),
+        events.next().unwrap(),
         Event::Log {
             info: EventInfo {
                 location: (file, base_line + 3, 5),
@@ -297,7 +229,6 @@ fn test_same_thread_log() {
                 level: polog::Level::Info,
                 message: "Ok!",
                 param_names: &["number", "STATIC_VALUE"],
-                raw_args_type: "(@<i32>, @<polog::fmt::wrappers::ViaDebug<&str>>)".to_owned(),
                 formatted_args: vec!["123".to_owned(), "\"static\"".to_owned()],
             },
             span_id: None,
@@ -305,7 +236,7 @@ fn test_same_thread_log() {
     );
 
     assert_eq!(
-        entries.next().unwrap(),
+        events.next().unwrap(),
         Event::Log {
             info: EventInfo {
                 location: (file, base_line + 4, 5),
@@ -314,9 +245,6 @@ fn test_same_thread_log() {
                 level: polog::Level::Debug,
                 message: "I see!",
                 param_names: &["display", "debug"],
-                raw_args_type: "(@<polog::fmt::wrappers::ViaDisplay<i32>>, \
-                                @<polog::fmt::wrappers::ViaAltDebug<&[i32; 3]>>)"
-                    .to_owned(),
                 formatted_args: vec!["123".to_owned(), "[\n    1,\n    2,\n    3,\n]".to_owned()],
             },
             span_id: None,
@@ -324,7 +252,7 @@ fn test_same_thread_log() {
     );
 
     assert_eq!(
-        entries.next().unwrap(),
+        events.next().unwrap(),
         Event::Log {
             info: EventInfo {
                 location: (file, base_line + 5, 5),
@@ -336,21 +264,6 @@ fn test_same_thread_log() {
                     "custom1", "custom2", "number", "complex", "arg5", "arg6", "arg7", "arg8",
                     "arg9", "arg10", "arg11", "arg12", "arg13", "arg14", "arg15", "arg16",
                 ],
-                raw_args_type: "(\
-                    (\
-                        @<polog::send::wrappers::AlreadySendable<polog::fmt::wrappers::ViaDebug<\
-                            polog_test_helpers::producers::produce_logs::Custom<i32>\
-                        >>>, \
-                        @<polog::send::wrappers::Stringifiable<polog::fmt::wrappers::ViaDebug<\
-                            polog_test_helpers::producers::produce_logs::Custom<&str>\
-                        >>>, \
-                        @<f64>, \
-                        @<polog::send::wrappers::Stringifiable<core::fmt::Arguments<'_>>>, \
-                        @<i32>, @<i32>, @<i32>, @<i32>, @<i32>, @<i32>, @<i32>, @<i32>\
-                    ), \
-                    @<i32>, @<i32>, @<i32>, @<i32>\
-                )"
-                .to_owned(),
                 formatted_args: vec![
                     "Custom(1, 2, 3, 4, 5, 6)".to_owned(),
                     "Custom(\"l1\", \"l2\", \"l1\", \"l2\", \"l1\", \"l2\")".to_owned(),
@@ -375,7 +288,7 @@ fn test_same_thread_log() {
     );
 
     assert!(matches!(
-        entries.next().unwrap(),
+        events.next().unwrap(),
         Event::Log {
             info: EventInfo {
                 level: polog::Level::Error,
@@ -388,7 +301,7 @@ fn test_same_thread_log() {
     ));
 
     assert!(matches!(
-        entries.next().unwrap(),
+        events.next().unwrap(),
         Event::Log {
             info: EventInfo {
                 level: polog::Level::Error,
@@ -402,7 +315,7 @@ fn test_same_thread_log() {
     ));
 
     assert!(matches!(
-        entries.next().unwrap(),
+        events.next().unwrap(),
         Event::Log {
             info: EventInfo {
                 level: polog::Level::Debug,
@@ -415,19 +328,22 @@ fn test_same_thread_log() {
         }
     ));
 
-    assert_eq!(entries.next(), None);
+    assert_eq!(events.next(), None);
 }
 
 #[cfg(feature = "alloc")]
 #[test]
 fn test_same_thread_span() {
-    let mut logger = SameThreadLogger::new();
+    use polog::Logger;
 
-    producers::produce_spanned_logs(&mut logger);
-    let mut entries = logger.0.into_iter();
+    let logger = Logger::new(SameThreadHandler::new());
+
+    producers::produce_spanned_logs(&logger);
+    let events = mem::take(&mut *logger.handler().0.lock());
+    let mut events = events.into_iter();
 
     assert!(matches!(
-        entries.next().unwrap(),
+        events.next().unwrap(),
         Event::Log {
             info: EventInfo {
                 level: polog::Level::Error,
@@ -439,7 +355,7 @@ fn test_same_thread_span() {
     ));
 
     assert!(matches!(
-        entries.next().unwrap(),
+        events.next().unwrap(),
         Event::Enter {
             info: EventInfo {
                 level: polog::Level::Info,
@@ -448,12 +364,11 @@ fn test_same_thread_span() {
             },
             parent_span_id: None,
             span_id,
-            span_kind: polog::SpanKind::Nested,
         } if span_id.0.get() == 1
     ));
 
     assert!(matches!(
-        entries.next().unwrap(),
+        events.next().unwrap(),
         Event::Log {
             info: EventInfo {
                 level: polog::Level::Warn,
@@ -464,12 +379,112 @@ fn test_same_thread_span() {
         } if span_id.unwrap().0.get() == 1
     ));
 
-    // Note that the detached spans are recorded into a cloned logger internal
-    // `VecDeque` and are forgotten on clones drop.
-    // Detached span logs are checked in `same_thread` tests.
+    assert!(matches!(
+        events.next().unwrap(),
+        Event::Enter {
+            info: EventInfo {
+                level: polog::Level::Info,
+                message: "First detached span.",
+                ..
+            },
+            parent_span_id,
+            span_id,
+        } if parent_span_id.unwrap().0.get() == 1 && span_id.0.get() == 2
+    ));
 
     assert!(matches!(
-        entries.next().unwrap(),
+        events.next().unwrap(),
+        Event::Enter {
+            info: EventInfo {
+                level: polog::Level::Info,
+                message: "Second detached span.",
+                ..
+            },
+            parent_span_id,
+            span_id,
+        } if parent_span_id.unwrap().0.get() == 1 && span_id.0.get() == 3
+    ));
+
+    assert!(matches!(
+        events.next().unwrap(),
+        Event::Enter {
+            info: EventInfo {
+                level: polog::Level::Debug,
+                message: "Second in-thread span.",
+                ..
+            },
+            parent_span_id,
+            span_id,
+        } if parent_span_id.unwrap().0.get() == 3 && span_id.0.get() == 4
+    ));
+
+    assert!(matches!(
+        events.next().unwrap(),
+        Event::Log {
+            info: EventInfo {
+                level: polog::Level::Trace,
+                message: "Another trace!",
+                ..
+            },
+            span_id,
+        } if span_id.unwrap().0.get() == 4
+    ));
+
+    assert!(matches!(
+        events.next().unwrap(),
+        Event::Exit {
+            span_id,
+        } if span_id.0.get() == 4
+    ));
+
+    assert!(matches!(
+        events.next().unwrap(),
+        Event::Enter {
+            info: EventInfo {
+                level: polog::Level::Info,
+                message: "First in-thread span.",
+                ..
+            },
+            parent_span_id,
+            span_id,
+        } if parent_span_id.unwrap().0.get() == 2 && span_id.0.get() == 5
+    ));
+
+    assert!(matches!(
+        events.next().unwrap(),
+        Event::Log {
+            info: EventInfo {
+                level: polog::Level::Trace,
+                message: "Some trace!",
+                ..
+            },
+            span_id,
+        } if span_id.unwrap().0.get() == 5
+    ));
+
+    assert!(matches!(
+        events.next().unwrap(),
+        Event::Exit {
+            span_id,
+        } if span_id.0.get() == 5
+    ));
+
+    assert!(matches!(
+        events.next().unwrap(),
+        Event::Exit {
+            span_id,
+        } if span_id.0.get() == 2
+    ));
+
+    assert!(matches!(
+        events.next().unwrap(),
+        Event::Exit {
+            span_id,
+        } if span_id.0.get() == 3
+    ));
+
+    assert!(matches!(
+        events.next().unwrap(),
         Event::Enter {
             info: EventInfo {
                 level: polog::Level::Info,
@@ -478,12 +493,11 @@ fn test_same_thread_span() {
             },
             parent_span_id,
             span_id,
-            span_kind: polog::SpanKind::Nested,
         } if parent_span_id.unwrap().0.get() == 1 && span_id.0.get() == 6
     ));
 
     assert!(matches!(
-        entries.next().unwrap(),
+        events.next().unwrap(),
         Event::Enter {
             info: EventInfo {
                 level: polog::Level::Debug,
@@ -492,12 +506,11 @@ fn test_same_thread_span() {
             },
             parent_span_id,
             span_id,
-            span_kind: polog::SpanKind::Nested,
         } if parent_span_id.unwrap().0.get() == 6 && span_id.0.get() == 7
     ));
 
     assert!(matches!(
-        entries.next().unwrap(),
+        events.next().unwrap(),
         Event::Log {
             info: EventInfo {
                 level: polog::Level::Trace,
@@ -509,25 +522,25 @@ fn test_same_thread_span() {
     ));
 
     assert!(matches!(
-        entries.next().unwrap(),
+        events.next().unwrap(),
         Event::Exit {
             span_id,
         } if span_id.0.get() == 7
     ));
 
     assert!(matches!(
-        entries.next().unwrap(),
+        events.next().unwrap(),
         Event::Exit {
             span_id,
         } if span_id.0.get() == 6
     ));
 
     assert!(matches!(
-        entries.next().unwrap(),
+        events.next().unwrap(),
         Event::Exit {
             span_id,
         } if span_id.0.get() == 1
     ));
 
-    assert_eq!(entries.next(), None);
+    assert_eq!(events.next(), None);
 }

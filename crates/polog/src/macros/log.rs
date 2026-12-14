@@ -183,7 +183,7 @@ macro_rules! log {
     ( $logger:expr $(, $($args:tt)* )? ) => {{
         let descriptor: &'static $crate::Descriptor =
             $crate::log_descriptor_ref!( $($($args)*)? );
-        let logger = &mut *$logger;
+        let logger = &*$logger;
         #[allow(clippy::allow_attributes, unreachable_code, reason = "macro-generated")]
         if $crate::Logger::is_enabled(logger, descriptor) {
             let mut args = $crate::ArgsSlot(Some(
@@ -209,7 +209,7 @@ macro_rules! __log_fatal_impl {
         const DESCRIPTOR: &'static $crate::Descriptor =
             $crate::log_descriptor_ref!( $($($args)*)? );
         const { assert!(DESCRIPTOR.level.into_u8() == $crate::Level::Fatal.into_u8()) };
-        let logger = &mut *$logger;
+        let logger = &*$logger;
         #[allow(clippy::allow_attributes, unreachable_code, reason = "macro-generated")]
         if $crate::Logger::is_enabled(logger, DESCRIPTOR) {
             let mut args = $crate::ArgsSlot(Some(

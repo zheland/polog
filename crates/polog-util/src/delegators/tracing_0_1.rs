@@ -5,7 +5,7 @@ use alloc::sync::Arc;
 use std::sync::OnceLock;
 
 use dashmap::DashMap;
-use polog::{BaseHandler, ContextArgs, Descriptor, Handler, SpanId, SpanIdGenerator};
+use polog::{BaseHandler, ContextArgs, Descriptor, Handler, SpanId};
 use tracing_0_1::Span;
 #[cfg(feature = "tracing-0-1-semver-unstable")]
 use tracing_0_1::Value;
@@ -16,8 +16,6 @@ use tracing_core_0_1::subscriber::Interest;
 use tracing_core_0_1::{Dispatch, Event, Metadata, dispatcher, field, identify_callsite};
 
 use crate::conv::tracing_core_0_1::level_into_foreign_approx;
-
-static SPAN_ID_GENERATOR: SpanIdGenerator = SpanIdGenerator::new();
 
 /// A `polog` [`Handler`] adapter over a [`tracing::Dispatch`].
 ///
@@ -145,7 +143,7 @@ impl ViaTracing {
     // `with_default` the caller may have set up.
     #[inline]
     fn log_impl(
-        &mut self,
+        &self,
         descriptor: &'static Descriptor,
         args: &(dyn '_ + polog::DynLogArgs<'_>),
         span_id: Option<SpanId>,
@@ -168,7 +166,7 @@ impl ViaTracing {
 
     #[inline]
     fn enter_span_impl(
-        &mut self,
+        &self,
         descriptor: &'static Descriptor,
         args: &(dyn '_ + polog::DynLogArgs<'_>),
         parent_span_id: Option<SpanId>,
@@ -222,7 +220,7 @@ where
     Context: ContextArgs,
 {
     #[inline]
-    fn is_enabled(&self, descriptor: &'static Descriptor, context: &Context) -> bool {
+    fn is_enabled(&self, descriptor: &'static Descriptor, _context: &Context) -> bool {
         self.is_enabled(descriptor)
     }
 
@@ -234,7 +232,7 @@ where
         span_id: Option<SpanId>,
         _context: Context,
     ) {
-        self.log_impl(descriptor, &args, span_id);
+        self.log_impl(descriptor, args, span_id);
     }
 
     #[inline]
@@ -246,7 +244,7 @@ where
         span_id: SpanId,
         _context: Context,
     ) {
-        self.enter_span_impl(descriptor, &args, parent_span_id, span_id);
+        self.enter_span_impl(descriptor, args, parent_span_id, span_id);
     }
 
     #[inline]
@@ -361,7 +359,7 @@ impl LeakedData {
 ///
 /// The key-values carried by `args` are attached to the resulting event/span.
 #[inline]
-fn with_values<Args, R>(
+fn with_values<R>(
     metadata: &'static Metadata<'static>,
     args: &(dyn '_ + polog::DynLogArgs<'_>),
     cb: impl FnOnce(&ValueSet<'_>) -> R,
@@ -877,7 +875,7 @@ mod tests {
     where
         S: 'static + Send + Sync + Clone + tracing_0_1::Subscriber,
     {
-        let mut logger = Logger::new(ViaTracing::new(tracing_core::Dispatch::new(dispatch)));
+        let mut logger = Logger::new_erased(ViaTracing::new(tracing_core::Dispatch::new(dispatch)));
         drop(tracker.take_events()); // Drop multiple `RegisterCallsite` messages.
 
         let deferred = polog::info_span!(&mut logger, "Polled");

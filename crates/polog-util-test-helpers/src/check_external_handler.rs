@@ -1,7 +1,7 @@
 use core::fmt;
 use std::borrow::Cow;
 
-use polog::{BaseHandler, ContextArgs, Level};
+use polog::{BaseHandler, Level, SpanIdGenerator};
 use polog_util::util::{DisplayAndDebug, MaybeStaticStr};
 use polog_util::{
     ExternalArgValue, ExternalArgs, ExternalArgsVisitor, ExternalHandler,
@@ -76,42 +76,37 @@ impl ExternalArgs for ExampleArgs {
 }
 
 #[inline]
-pub fn check_external_handler_fns<L, Context>(logger: &mut L, context: &Context)
+pub fn check_external_handler_fns<H>(handler: &H)
 where
-    L: BaseHandler + ExternalHandler<Context>,
-    Context: Clone + ContextArgs,
+    H: BaseHandler + ExternalHandler<()>,
 {
-    let span_id1 = logger.span_id_generator();
-    let span_id2 = logger.span_id_generator();
-    let span_id3 = logger.span_id_generator();
+    let span_id_generator = SpanIdGenerator::new();
+    let span_id1 = span_id_generator.generate();
+    let span_id2 = span_id_generator.generate();
+    let span_id3 = span_id_generator.generate();
 
-    assert!(logger.is_enabled_external(&SIMPLE_DESCRIPTOR));
+    assert!(handler.is_enabled_external(&SIMPLE_DESCRIPTOR));
 
-    logger.log_external(
-        &SIMPLE_DESCRIPTOR,
-        &ExampleArgs,
-        Some(span_id1),
-        context.clone(),
-    );
+    handler.log_external(&SIMPLE_DESCRIPTOR, &ExampleArgs, Some(span_id1), ());
 
-    logger.new_span_external(
+    handler.new_span_external(
         &SIMPLE_DESCRIPTOR,
         &ExampleArgs,
         Some(span_id1),
         span_id2,
-        context.clone(),
+        (),
     );
 
-    logger.enter_span_external(
+    handler.enter_span_external(
         &SIMPLE_DESCRIPTOR,
         &ExampleArgs,
         Some(span_id2),
         span_id3,
-        context.clone(),
+        (),
     );
 
-    logger.record_span_external(&SIMPLE_DESCRIPTOR, &ExampleArgs, span_id2, context.clone());
-    logger.link_span_external(&SIMPLE_DESCRIPTOR, span_id1, span_id3, context.clone());
-    logger.exit_span_external(&SIMPLE_DESCRIPTOR, span_id3, context.clone());
-    logger.close_span_external(&SIMPLE_DESCRIPTOR, span_id2, context.clone());
+    handler.record_span_external(&SIMPLE_DESCRIPTOR, &ExampleArgs, span_id2, ());
+    handler.link_span_external(&SIMPLE_DESCRIPTOR, span_id1, span_id3, ());
+    handler.exit_span_external(&SIMPLE_DESCRIPTOR, span_id3, ());
+    handler.close_span_external(&SIMPLE_DESCRIPTOR, span_id2, ());
 }

@@ -2,12 +2,12 @@
 #![allow(unused_crate_dependencies, reason = "okay in tests")]
 #![expect(clippy::unwrap_used, reason = "okay in tests")]
 
-use polog::PollInstrument;
+use polog::{Handler, Logger, PollInstrument};
 use polog_test_helpers::tracker::Tracker;
 
-async fn example<L>(mut logger: L)
+async fn example<H>(mut logger: Logger<H>)
 where
-    L: polog::Logger,
+    H: ?Sized + 'static + Send + Sync + Handler<()>,
 {
     polog::info!(&mut logger, "Some warn!"; 3 * 4);
     tokio::task::yield_now().await;
@@ -16,35 +16,24 @@ where
 
 #[tokio::test]
 async fn test_instrumented() {
-    let mut tracker = Tracker::default();
-    let deferred = polog::deferred_info_span!(&mut tracker, "Polled");
-    let task = tokio::task::spawn(example.poll_instrument(deferred));
+    let mut tracker = Logger::new(Tracker::default());
+    let polled = polog::info_span!(&mut tracker, "Polled");
+    let task = tokio::task::spawn(example.poll_instrument(polled));
     task.await.unwrap();
     assert_eq!(
-        tracker.take_events(),
+        tracker.handler().take_events(),
         &[
-            "try_enable",
-            "generate_span_id",
-            "enter_span(detached)",
+            "is_enabled",
+            "enter_span",
             "enter_poll_span",
-            "try_enable",
+            "is_enabled",
             "log",
             "pending_poll_span",
             "enter_poll_span",
-            "try_enable",
+            "is_enabled",
             "log",
             "ready_poll_span",
-            "exit_span(detached)"
+            "exit_span"
         ]
-    );
-
-    let mut tracker = Tracker::default();
-    let mut deferred = polog::deferred_info_span!(&mut tracker, "Polled");
-    deferred.forget();
-    let task = tokio::task::spawn(example.poll_instrument(deferred));
-    task.await.unwrap();
-    assert_eq!(
-        tracker.take_events(),
-        &["try_enable", "log", "try_enable", "log"]
     );
 }

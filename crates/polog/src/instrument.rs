@@ -1,7 +1,7 @@
 use core::pin::Pin;
 use core::task::{Context, Poll};
 
-use crate::Logger;
+use crate::{Handler, Logger};
 
 /// A future wrapper that emits per-poll lifecycle events for a
 /// [`SpanKind::Detached`] span.
@@ -32,10 +32,13 @@ use crate::Logger;
 /// [`Handler::ready_poll_span`]: crate::DynHandler::ready_poll_span
 /// [`SpanKind::Nested`]: crate::SpanKind::Nested
 #[derive(Debug)]
-pub struct PollInstrumented<F> {
+pub struct PollInstrumented<
+    F,
+    H: ?Sized + 'static + Send + Sync + Handler<()> = dyn 'static + Send + Sync + Handler<()>,
+> {
     // Drop order matters: future must be dropped before span.
     future: F,
-    logger: Logger,
+    logger: Logger<H>,
 }
 
 /// Extension trait for wrapping a future factory with poll instrumentation.
@@ -80,9 +83,10 @@ pub trait PollInstrument: Sized {
     /// [`SpanId`]: crate::SpanId
     /// [`SpanKind::Detached`]: crate::SpanKind::Detached
     #[inline]
-    fn poll_instrument<F>(self, span: Logger) -> PollInstrumented<F>
+    fn poll_instrument<F, H>(self, span: Logger<H>) -> PollInstrumented<F, H>
     where
-        Self: FnOnce(Logger) -> F,
+        H: ?Sized + 'static + Send + Sync + Handler<()>,
+        Self: FnOnce(Logger<H>) -> F,
     {
         PollInstrumented::new(span, self)
     }
@@ -90,7 +94,7 @@ pub trait PollInstrument: Sized {
 
 impl<F> PollInstrument for F where F: Sized {}
 
-impl<F> PollInstrumented<F> {
+impl<F, H: ?Sized + 'static + Send + Sync + Handler<()>> PollInstrumented<F, H> {
     /// Creates a poll-instrumented future from a deferred span and a future
     /// factory.
     ///
@@ -118,9 +122,9 @@ impl<F> PollInstrumented<F> {
     /// [`Handler::try_enable`]: crate::Handler::try_enable
     /// [`Handler::enter_span`]: crate::Handler::enter_span
     #[inline]
-    pub fn new<Func>(logger: Logger, future_func: Func) -> Self
+    pub fn new<Func>(logger: Logger<H>, future_func: Func) -> Self
     where
-        Func: FnOnce(Logger) -> F,
+        Func: FnOnce(Logger<H>) -> F,
     {
         // `PollInstrumented` owns an `OwningSpan<H>` whose `Drop` emits
         // `exit_span(SpanKind::Detached, ...)`.
@@ -141,7 +145,7 @@ impl<F> PollInstrumented<F> {
     }
 }
 
-impl<F> Future for PollInstrumented<F>
+impl<F, H: ?Sized + 'static + Send + Sync + Handler<()>> Future for PollInstrumented<F, H>
 where
     F: Future,
 {

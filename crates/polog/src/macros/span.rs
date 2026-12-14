@@ -55,7 +55,7 @@ macro_rules! span {
     ( $logger:expr $(, $($args:tt)* )? ) => {{
         let descriptor: &'static $crate::Descriptor =
             $crate::span_descriptor_ref!( $($($args)*)? );
-        let logger = &mut *$logger;
+        let logger = &*$logger;
         #[allow(clippy::allow_attributes, unreachable_code, reason = "macro-generated")]
         if $crate::Logger::is_enabled(logger, descriptor) {
             let mut args = $crate::ArgsSlot(Some(

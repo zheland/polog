@@ -1,7 +1,7 @@
 use core::fmt;
 
 use crate::{
-    DebuggableMixedArgsBuilder, Descriptor, DynDisplayableMixedArgs, SpanId, TakeSendable,
+    DebuggableArgsBuilder, Descriptor, DynDisplayableArgs, SpanId, TakeSharedDisplayableArgs,
     default_log_related_panic,
 };
 
@@ -20,9 +20,9 @@ use crate::{
 ///
 /// [`Arg<T>`]: crate::Arg
 /// [`DynMixedArgs::nth_dyn`]: crate::DynMixedArgs::nth_dyn
-pub trait DynLogArgs<'a>: 'a + DynDisplayableMixedArgs<'a> + TakeSendable<'a> {}
+pub trait DynLogArgs<'a>: 'a + DynDisplayableArgs<'a> + TakeSharedDisplayableArgs<'a> {}
 impl<'a, T> DynLogArgs<'a> for T where
-    T: 'a + ?Sized + DynDisplayableMixedArgs<'a> + TakeSendable<'a>
+    T: 'a + ?Sized + DynDisplayableArgs<'a> + TakeSharedDisplayableArgs<'a>
 {
 }
 
@@ -41,11 +41,8 @@ impl<'a, T> DynLogArgs<'a> for T where
 /// This is a deliberate trade: context values that cannot be formatted are
 /// context values that are hard to diagnose when the middleware chain
 /// misbehaves.
-pub trait ContextArgs: 'static + Send + Sync + DebuggableMixedArgsBuilder<'static> {}
-impl<T> ContextArgs for T where
-    T: ?Sized + 'static + Send + Sync + DebuggableMixedArgsBuilder<'static>
-{
-}
+pub trait ContextArgs: 'static + Send + Sync + DebuggableArgsBuilder<'static> {}
+impl<T> ContextArgs for T where T: ?Sized + 'static + Send + Sync + DebuggableArgsBuilder<'static> {}
 
 /// Functionality common to all [`Handler`] implementations.
 ///
@@ -467,6 +464,34 @@ macro_rules! propagate_handler_impl {
     }
 }
 
+propagate_base_handler_impl!(
+    impl (H) BaseHandler for &H where (H: ?Sized + BaseHandler),
+    impl (H) self => &**self
+);
+
+propagate_handler_impl!(
+    impl (H, Context) Handler<Context> for &H
+    where (
+        H: ?Sized + Handler<Context>,
+        Context: ContextArgs,
+    ),
+    impl (H) self => &**self
+);
+
+propagate_base_handler_impl!(
+    impl (H) BaseHandler for &mut H where (H: ?Sized + BaseHandler),
+    impl (H) self => &**self
+);
+
+propagate_handler_impl!(
+    impl (H, Context) Handler<Context> for &mut H
+    where (
+        H: ?Sized + Handler<Context>,
+        Context: ContextArgs,
+    ),
+    impl (H) self => &**self
+);
+
 #[cfg(feature = "alloc")]
 mod alloc_impls {
     use alloc::boxed::Box;
@@ -535,9 +560,7 @@ mod tests {
     #[cfg(feature = "alloc")]
     #[test]
     fn test_handler_by_ref_alloc() {
-        use core::num::NonZero;
-
-        use crate::{Handler, SpanId};
+        use crate::{Handler, SpanIdGenerator};
 
         const DESC: &Descriptor = log_descriptor_ref!(Level::Info, "Descriptor");
 
@@ -556,12 +579,10 @@ mod tests {
         log!(&mut span, Level::Info, "Message");
         drop(span);
 
-        let handler = Discard;
-        let handler = Arc::new(handler);
-        let mut handler = Box::new(handler);
+        let handler = &mut &Box::new(Arc::new(Discard));
 
-        BaseHandler::flush_blocking(&mut handler); // No-op.
-        BaseHandler::flush_on_panic(&mut handler); // No-op.
+        BaseHandler::flush_blocking(&handler); // No-op.
+        BaseHandler::flush_on_panic(&handler); // No-op.
         assert_eq!(
             BaseHandler::should_panic_on_bug(&handler, DESC, None),
             cfg!(debug_assertions)
@@ -570,13 +591,13 @@ mod tests {
         let span_id1 = span_id_generator.generate();
         let span_id2 = span_id_generator.generate();
 
-        assert_eq!(Handler::is_enabled(&handler, DESC, &()), false);
+        assert!(!Handler::is_enabled(&handler, DESC, &()));
 
-        Handler::exit_span(&mut handler, DESC, span_id1, ());
+        Handler::exit_span(&handler, DESC, span_id1, ());
 
-        Handler::enter_poll_span(&mut handler, DESC, span_id2, ());
-        Handler::pending_poll_span(&mut handler, DESC, span_id2, ());
-        Handler::enter_poll_span(&mut handler, DESC, span_id2, ());
-        Handler::ready_poll_span(&mut handler, DESC, span_id2, ());
+        Handler::enter_poll_span(&handler, DESC, span_id2, ());
+        Handler::pending_poll_span(&handler, DESC, span_id2, ());
+        Handler::enter_poll_span(&handler, DESC, span_id2, ());
+        Handler::ready_poll_span(&handler, DESC, span_id2, ());
     }
 }

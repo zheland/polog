@@ -2,12 +2,12 @@
 #![allow(unused_crate_dependencies, reason = "okay in tests")]
 #![expect(clippy::unwrap_used, reason = "okay in tests")]
 
-use std::sync::{Arc, Mutex};
+use core::sync::atomic::{self, AtomicBool};
+use std::sync::Mutex;
 use std::vec::Vec;
 
 use polog::{
-    ContextArgs, Descriptor, DisplayableMixedArgs, Handler, Level, LogArgs, SharedHandler, SpanId,
-    SpanIdGenerator, SpanKind, log_descriptor_ref,
+    ContextArgs, Descriptor, DynLogArgs, Handler, Level, Logger, SpanId, log_descriptor_ref,
 };
 use polog_test_helpers::panic::catch_unwind_on_thread;
 
@@ -18,37 +18,33 @@ struct Event {
     formatted_args: Vec<String>,
 }
 
-#[derive(Clone, Debug)]
-struct PanicLogger {
-    events: Arc<Mutex<Vec<Event>>>,
-    span_id_generator: Arc<SpanIdGenerator>,
-    panic_on_bug: bool,
+#[derive(Debug)]
+struct PanicHandler {
+    events: Mutex<Vec<Event>>,
+    panic_on_bug: AtomicBool,
 }
 
-impl PanicLogger {
+impl PanicHandler {
     #[inline]
     #[must_use]
-    fn new() -> Self {
+    const fn new() -> Self {
         Self {
-            events: Arc::new(Mutex::new(Vec::new())),
-            span_id_generator: Arc::new(SpanIdGenerator::new()),
-            panic_on_bug: false,
+            events: Mutex::new(Vec::new()),
+            panic_on_bug: AtomicBool::new(false),
         }
     }
 
     #[inline]
-    fn log_impl<'a, Args>(
-        &mut self,
+    fn log_impl(
+        &self,
         descriptor: &'static Descriptor,
-        args: &Args,
+        args: &(dyn '_ + DynLogArgs<'_>),
         span_id: Option<SpanId>,
-    ) where
-        Args: DisplayableMixedArgs<'a>,
-    {
+    ) {
         let formatted_args = (0..args.num_args())
             .map(|n| {
                 let mut string = String::new();
-                args.display_fmt_nth(&mut string, n).unwrap().unwrap();
+                args.dyn_display_fmt_nth(&mut string, n).unwrap().unwrap();
                 string
             })
             .collect();
@@ -60,17 +56,12 @@ impl PanicLogger {
     }
 }
 
-impl polog::BaseHandler for PanicLogger {
+impl polog::BaseHandler for PanicHandler {
     #[inline]
-    fn span_id_generator(&self) -> SpanId {
-        self.span_id_generator.generate()
-    }
+    fn flush_blocking(&self) {}
 
     #[inline]
-    fn flush_blocking(&mut self) {}
-
-    #[inline]
-    fn flush_on_panic(&mut self) {}
+    fn flush_on_panic(&self) {}
 
     #[inline]
     fn should_panic_on_bug(
@@ -78,28 +69,48 @@ impl polog::BaseHandler for PanicLogger {
         _descriptor: &'static Descriptor,
         _span_id: Option<SpanId>,
     ) -> bool {
-        self.panic_on_bug
+        self.panic_on_bug.load(atomic::Ordering::Relaxed)
     }
 }
 
 #[expect(clippy::unimplemented, reason = "okay in tests")]
-impl<Context> Handler<Context> for PanicLogger
+impl<Context> Handler<Context> for PanicHandler
 where
     Context: ContextArgs,
 {
     #[inline]
-    fn exit_span(
-        &mut self,
+    fn is_enabled(&self, _descriptor: &'static Descriptor, _context: &Context) -> bool {
+        true
+    }
+
+    #[inline]
+    fn log(
+        &self,
+        descriptor: &'static Descriptor,
+        args: &mut (dyn '_ + DynLogArgs<'_>),
+        span_id: Option<SpanId>,
+        _context: Context,
+    ) {
+        self.log_impl(descriptor, args, span_id);
+    }
+
+    #[inline]
+    fn enter_span(
+        &self,
         _descriptor: &'static Descriptor,
+        _args: &mut (dyn '_ + DynLogArgs<'_>),
+        _parent_span_id: Option<SpanId>,
         _span_id: SpanId,
-        _span_kind: SpanKind,
         _context: Context,
     ) {
     }
 
     #[inline]
+    fn exit_span(&self, _descriptor: &'static Descriptor, _span_id: SpanId, _context: Context) {}
+
+    #[inline]
     fn enter_poll_span(
-        &mut self,
+        &self,
         _descriptor: &'static Descriptor,
         _span_id: SpanId,
         _context: Context,
@@ -109,7 +120,7 @@ where
 
     #[inline]
     fn pending_poll_span(
-        &mut self,
+        &self,
         _descriptor: &'static Descriptor,
         _span_id: SpanId,
         _context: Context,
@@ -119,7 +130,7 @@ where
 
     #[inline]
     fn ready_poll_span(
-        &mut self,
+        &self,
         _descriptor: &'static Descriptor,
         _span_id: SpanId,
         _context: Context,
@@ -128,97 +139,25 @@ where
     }
 }
 
-impl<Context> Handler<Context> for PanicLogger
-where
-    Context: ContextArgs,
-{
-    type EnrichedContext = Context;
-
-    #[inline]
-    fn try_enable(
-        &self,
-        _descriptor: &'static Descriptor,
-        context: Context,
-    ) -> Option<Self::EnrichedContext> {
-        Some(context)
-    }
-
-    #[inline]
-    fn log<'a, Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        span_id: Option<SpanId>,
-        _context: Context,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        self.log_impl(descriptor, &args, span_id);
-    }
-
-    #[inline]
-    fn enter_span<'a, Args>(
-        &mut self,
-        _descriptor: &'static Descriptor,
-        _args: Args,
-        _parent_span_id: Option<SpanId>,
-        _span_id: SpanId,
-        _span_kind: SpanKind,
-        _context: Context,
-    ) where
-        Args: LogArgs<'a>,
-    {
-    }
-
-    #[inline]
-    fn log_static<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        span_id: Option<SpanId>,
-        _context: Self::EnrichedContext,
-    ) where
-        Args: polog::StaticLogArgs,
-    {
-        self.log_impl(descriptor, &args, span_id);
-    }
-
-    #[inline]
-    fn enter_span_static<Args>(
-        &mut self,
-        _descriptor: &'static Descriptor,
-        _args: Args,
-        _parent_span_id: Option<SpanId>,
-        _span_id: SpanId,
-        _span_kind: SpanKind,
-        _context: Self::EnrichedContext,
-    ) where
-        Args: polog::StaticLogArgs,
-    {
-    }
-}
-
-impl<Context> SharedHandler<Context> for PanicLogger where Context: ContextArgs {}
-
 #[test]
 fn test_panic_and_bug() {
-    let logger = PanicLogger::new();
+    let logger = Logger::new(PanicHandler::new());
 
-    let result = catch_unwind_on_thread(&logger, |mut logger| {
-        polog::fatal!(&mut logger, "fatal example"; f1 = 1, f2 = 2);
+    let result = catch_unwind_on_thread(|| {
+        polog::fatal!(&logger, "fatal example"; f1 = 1, f2 = 2);
     });
     let err = result.unwrap_err();
     assert!(err.starts_with("FATAL at root span in panic at crates/polog/tests/panic.rs:"));
     assert!(err.ends_with(": fatal example"));
 
-    let result = catch_unwind_on_thread(&logger, |mut logger| {
-        polog::bug!(&mut logger, "bug example"; b1 = 3, b2 = 4);
+    let result = catch_unwind_on_thread(|| {
+        polog::bug!(&logger, "bug example"; b1 = 3, b2 = 4);
     });
     assert_eq!(result, Ok(()));
 
-    let result = catch_unwind_on_thread(&logger, |mut logger| {
-        logger.panic_on_bug = true;
-        polog::bug!(&mut logger, "bug example"; b1 = 3, b2 = 4);
+    let result = catch_unwind_on_thread(|| {
+        (logger.handler().panic_on_bug).store(true, atomic::Ordering::Relaxed);
+        polog::bug!(&logger, "bug example"; b1 = 3, b2 = 4);
     });
     let err = result.unwrap_err();
     assert!(err.starts_with("BUG   at root span in panic at crates/polog/tests/panic.rs:"));
@@ -228,49 +167,48 @@ fn test_panic_and_bug() {
 #[expect(clippy::too_many_lines, reason = "better to keep together")]
 #[test]
 fn test_panic_and_bug_assert() {
-    let logger = PanicLogger::new();
-
-    let result = catch_unwind_on_thread(&logger, |mut logger| {
-        let mut logger = polog::info_span!(&mut logger, "unnamed span");
-        polog::bug_assert!(2 - 1 == 1, &mut logger);
-        polog::bug_assert!("abc".len() == 2, &mut logger);
-        polog::fatal_assert!(2 - 1 == 1, &mut logger);
-        polog::fatal_assert!("abc".len() == 2, &mut logger);
+    let logger = Logger::new(PanicHandler::new());
+    let result = catch_unwind_on_thread(|| {
+        let logger = polog::info_span!(&logger, "unnamed span");
+        polog::bug_assert!(2 - 1 == 1, &logger);
+        polog::bug_assert!("abc".len() == 2, &logger);
+        polog::fatal_assert!(2 - 1 == 1, &logger);
+        polog::fatal_assert!("abc".len() == 2, &logger);
     });
     let err = result.unwrap_err();
     assert!(err.starts_with("FATAL at span 1 in panic at crates/polog/tests/panic.rs:"));
     assert!(err.ends_with(": Assertion `\"abc\".len() == 2` failed"));
 
-    let result = catch_unwind_on_thread(&logger, |mut logger| {
-        let mut logger = polog::info_span!(&mut logger, "unnamed span");
-        polog::bug_assert!(2 - 1 == 1, &mut logger, "first assert"; a1 = 1, a2 = 2);
-        polog::bug_assert!("abc".len() == 2, &mut logger, "second assert"; a3 = 3, a4 = 4);
-        polog::fatal_assert!(2 - 1 == 1, &mut logger, "third assert"; a1 = 1, a2 = 2);
-        polog::fatal_assert!("abc".len() == 2, &mut logger, "fourth assert"; a3 = 3, a4 = 4);
+    let result = catch_unwind_on_thread(|| {
+        let logger = polog::info_span!(&logger, "unnamed span");
+        polog::bug_assert!(2 - 1 == 1, &logger, "first assert"; a1 = 1, a2 = 2);
+        polog::bug_assert!("abc".len() == 2, &logger, "second assert"; a3 = 3, a4 = 4);
+        polog::fatal_assert!(2 - 1 == 1, &logger, "third assert"; a1 = 1, a2 = 2);
+        polog::fatal_assert!("abc".len() == 2, &logger, "fourth assert"; a3 = 3, a4 = 4);
     });
     let err = result.unwrap_err();
     assert!(err.starts_with("FATAL at span 2 in panic at crates/polog/tests/panic.rs:"));
     assert!(err.ends_with(": fourth assert"));
 
-    let result = catch_unwind_on_thread(&logger, |mut logger| {
-        let mut logger = polog::info_span!(&mut logger, "unnamed span");
-        polog::bug_assert!(2 - 1 == 1, &mut logger, "first assert"; a1 = 1, a2 = 2);
-        polog::bug_assert!("abc".len() == 2, &mut logger, "second assert"; a3 = 3, a4 = 4);
+    let result = catch_unwind_on_thread(|| {
+        let logger = polog::info_span!(&logger, "unnamed span");
+        polog::bug_assert!(2 - 1 == 1, &logger, "first assert"; a1 = 1, a2 = 2);
+        polog::bug_assert!("abc".len() == 2, &logger, "second assert"; a3 = 3, a4 = 4);
     });
     assert_eq!(result, Ok(()));
 
-    let result = catch_unwind_on_thread(&logger, |mut logger| {
-        logger.panic_on_bug = true;
-        let mut logger = polog::info_span!(&mut logger, "unnamed span");
-        polog::bug_assert!(2 - 1 == 1, &mut logger, "first assert"; a1 = 1, a2 = 2);
-        polog::bug_assert!("abc".len() == 2, &mut logger, "second assert"; a3 = 3, a4 = 4);
+    let result = catch_unwind_on_thread(|| {
+        (logger.handler().panic_on_bug).store(true, atomic::Ordering::Relaxed);
+        let logger = polog::info_span!(&logger, "unnamed span");
+        polog::bug_assert!(2 - 1 == 1, &logger, "first assert"; a1 = 1, a2 = 2);
+        polog::bug_assert!("abc".len() == 2, &logger, "second assert"; a3 = 3, a4 = 4);
     });
     let err = result.unwrap_err();
     assert!(err.starts_with("BUG   at span 4 in panic at crates/polog/tests/panic.rs:"));
     assert!(err.ends_with(": second assert"));
 
     assert!(matches!(
-        logger.events.lock().unwrap().as_slice(),
+        logger.handler().events.lock().unwrap().as_slice(),
         &[
             Event {
                 descriptor: Descriptor {
@@ -346,49 +284,49 @@ fn test_panic_and_bug_assert() {
 #[expect(clippy::too_many_lines, reason = "better to keep together")]
 #[test]
 fn test_panic_and_bug_assert_eq() {
-    let logger = PanicLogger::new();
+    let logger = Logger::new(PanicHandler::new());
 
-    let result = catch_unwind_on_thread(&logger, |mut logger| {
-        let mut logger = polog::info_span!(&mut logger, "unnamed span");
-        polog::bug_assert_eq!(2 - 1, 1, &mut logger);
-        polog::bug_assert_eq!("abc".len(), 2, &mut logger);
-        polog::fatal_assert_eq!(2 - 1, 1, &mut logger);
-        polog::fatal_assert_eq!("abc".len(), 2, &mut logger);
+    let result = catch_unwind_on_thread(|| {
+        let logger = polog::info_span!(&logger, "unnamed span");
+        polog::bug_assert_eq!(2 - 1, 1, &logger);
+        polog::bug_assert_eq!("abc".len(), 2, &logger);
+        polog::fatal_assert_eq!(2 - 1, 1, &logger);
+        polog::fatal_assert_eq!("abc".len(), 2, &logger);
     });
     let err = result.unwrap_err();
     assert!(err.starts_with("FATAL at span 1 in panic at crates/polog/tests/panic.rs:"));
     assert!(err.ends_with(": Assertion `\"abc\".len() == 2` failed"));
 
-    let result = catch_unwind_on_thread(&logger, |mut logger| {
-        let mut logger = polog::info_span!(&mut logger, "unnamed span");
-        polog::bug_assert_eq!(2 - 1, 1, &mut logger, "first assert"; a1 = 1, a2 = 2);
-        polog::bug_assert_eq!("abc".len(), 2, &mut logger, "second assert"; a3 = 3, a4 = 4);
-        polog::fatal_assert_eq!(2 - 1, 1, &mut logger, "third assert"; a1 = 1, a2 = 2);
-        polog::fatal_assert_eq!("abc".len(), 2, &mut logger, "fourth assert"; a3 = 3, a4 = 4);
+    let result = catch_unwind_on_thread(|| {
+        let logger = polog::info_span!(&logger, "unnamed span");
+        polog::bug_assert_eq!(2 - 1, 1, &logger, "first assert"; a1 = 1, a2 = 2);
+        polog::bug_assert_eq!("abc".len(), 2, &logger, "second assert"; a3 = 3, a4 = 4);
+        polog::fatal_assert_eq!(2 - 1, 1, &logger, "third assert"; a1 = 1, a2 = 2);
+        polog::fatal_assert_eq!("abc".len(), 2, &logger, "fourth assert"; a3 = 3, a4 = 4);
     });
     let err = result.unwrap_err();
     assert!(err.starts_with("FATAL at span 2 in panic at crates/polog/tests/panic.rs:"));
     assert!(err.ends_with(": fourth assert"));
 
-    let result = catch_unwind_on_thread(&logger, |mut logger| {
-        let mut logger = polog::info_span!(&mut logger, "unnamed span");
-        polog::bug_assert_eq!(2 - 1, 1, &mut logger, "first assert"; a1 = 1, a2 = 2);
-        polog::bug_assert_eq!("abc".len(), 2, &mut logger, "second assert"; a3 = 3, a4 = 4);
+    let result = catch_unwind_on_thread(|| {
+        let logger = polog::info_span!(&logger, "unnamed span");
+        polog::bug_assert_eq!(2 - 1, 1, &logger, "first assert"; a1 = 1, a2 = 2);
+        polog::bug_assert_eq!("abc".len(), 2, &logger, "second assert"; a3 = 3, a4 = 4);
     });
     assert_eq!(result, Ok(()));
 
-    let result = catch_unwind_on_thread(&logger, |mut logger| {
-        logger.panic_on_bug = true;
-        let mut logger = polog::info_span!(&mut logger, "unnamed span");
-        polog::bug_assert_eq!(2 - 1, 1, &mut logger, "first assert"; a1 = 1, a2 = 2);
-        polog::bug_assert_eq!("abc".len(), 2, &mut logger, "second assert"; a3 = 3, a4 = 4);
+    let result = catch_unwind_on_thread(|| {
+        (logger.handler().panic_on_bug).store(true, atomic::Ordering::Relaxed);
+        let logger = polog::info_span!(&logger, "unnamed span");
+        polog::bug_assert_eq!(2 - 1, 1, &logger, "first assert"; a1 = 1, a2 = 2);
+        polog::bug_assert_eq!("abc".len(), 2, &logger, "second assert"; a3 = 3, a4 = 4);
     });
     let err = result.unwrap_err();
     assert!(err.starts_with("BUG   at span 4 in panic at crates/polog/tests/panic.rs:"));
     assert!(err.ends_with(": second assert"));
 
     assert!(matches!(
-        logger.events.lock().unwrap().as_slice(),
+        logger.handler().events.lock().unwrap().as_slice(),
         &[
             Event {
                 descriptor: Descriptor {
@@ -464,49 +402,49 @@ fn test_panic_and_bug_assert_eq() {
 #[expect(clippy::too_many_lines, reason = "better to keep together")]
 #[test]
 fn test_panic_and_bug_assert_ne() {
-    let logger = PanicLogger::new();
+    let logger = Logger::new(PanicHandler::new());
 
-    let result = catch_unwind_on_thread(&logger, |mut logger| {
-        let mut logger = polog::info_span!(&mut logger, "unnamed span");
-        polog::bug_assert_ne!(3 - 1, 1, &mut logger);
-        polog::bug_assert_ne!("abc".len(), 3, &mut logger);
-        polog::fatal_assert_ne!(3 - 1, 1, &mut logger);
-        polog::fatal_assert_ne!("abc".len(), 3, &mut logger);
+    let result = catch_unwind_on_thread(|| {
+        let logger = polog::info_span!(&logger, "unnamed span");
+        polog::bug_assert_ne!(3 - 1, 1, &logger);
+        polog::bug_assert_ne!("abc".len(), 3, &logger);
+        polog::fatal_assert_ne!(3 - 1, 1, &logger);
+        polog::fatal_assert_ne!("abc".len(), 3, &logger);
     });
     let err = result.unwrap_err();
     assert!(err.starts_with("FATAL at span 1 in panic at crates/polog/tests/panic.rs:"));
     assert!(err.ends_with(": Assertion `\"abc\".len() != 3` failed"));
 
-    let result = catch_unwind_on_thread(&logger, |mut logger| {
-        let mut logger = polog::info_span!(&mut logger, "unnamed span");
-        polog::bug_assert_ne!(3 - 1, 1, &mut logger, "first assert"; a1 = 1, a2 = 2);
-        polog::bug_assert_ne!("abc".len(), 3, &mut logger, "second assert"; a3 = 3, a4 = 4);
-        polog::fatal_assert_ne!(3 - 1, 1, &mut logger, "third assert"; a1 = 1, a2 = 2);
-        polog::fatal_assert_ne!("abc".len(), 3, &mut logger, "fourth assert"; a3 = 3, a4 = 4);
+    let result = catch_unwind_on_thread(|| {
+        let logger = polog::info_span!(&logger, "unnamed span");
+        polog::bug_assert_ne!(3 - 1, 1, &logger, "first assert"; a1 = 1, a2 = 2);
+        polog::bug_assert_ne!("abc".len(), 3, &logger, "second assert"; a3 = 3, a4 = 4);
+        polog::fatal_assert_ne!(3 - 1, 1, &logger, "third assert"; a1 = 1, a2 = 2);
+        polog::fatal_assert_ne!("abc".len(), 3, &logger, "fourth assert"; a3 = 3, a4 = 4);
     });
     let err = result.unwrap_err();
     assert!(err.starts_with("FATAL at span 2 in panic at crates/polog/tests/panic.rs:"));
     assert!(err.ends_with(": fourth assert"));
 
-    let result = catch_unwind_on_thread(&logger, |mut logger| {
-        let mut logger = polog::info_span!(&mut logger, "unnamed span");
-        polog::bug_assert_ne!(3 - 1, 1, &mut logger, "first assert"; a1 = 1, a2 = 2);
-        polog::bug_assert_ne!("abc".len(), 3, &mut logger, "second assert"; a3 = 3, a4 = 4);
+    let result = catch_unwind_on_thread(|| {
+        let logger = polog::info_span!(&logger, "unnamed span");
+        polog::bug_assert_ne!(3 - 1, 1, &logger, "first assert"; a1 = 1, a2 = 2);
+        polog::bug_assert_ne!("abc".len(), 3, &logger, "second assert"; a3 = 3, a4 = 4);
     });
     assert_eq!(result, Ok(()));
 
-    let result = catch_unwind_on_thread(&logger, |mut logger| {
-        logger.panic_on_bug = true;
-        let mut logger = polog::info_span!(&mut logger, "unnamed span");
-        polog::bug_assert_ne!(3 - 1, 1, &mut logger, "first assert"; a1 = 1, a2 = 2);
-        polog::bug_assert_ne!("abc".len(), 3, &mut logger, "second assert"; a3 = 3, a4 = 4);
+    let result = catch_unwind_on_thread(|| {
+        (logger.handler().panic_on_bug).store(true, atomic::Ordering::Relaxed);
+        let logger = polog::info_span!(&logger, "unnamed span");
+        polog::bug_assert_ne!(3 - 1, 1, &logger, "first assert"; a1 = 1, a2 = 2);
+        polog::bug_assert_ne!("abc".len(), 3, &logger, "second assert"; a3 = 3, a4 = 4);
     });
     let err = result.unwrap_err();
     assert!(err.starts_with("BUG   at span 4 in panic at crates/polog/tests/panic.rs:"));
     assert!(err.ends_with(": second assert"));
 
     assert!(matches!(
-        logger.events.lock().unwrap().as_slice(),
+        logger.handler().events.lock().unwrap().as_slice(),
         &[
             Event {
                 descriptor: Descriptor {
@@ -589,8 +527,6 @@ fn test_panic_levels() {
     const DEBUG_DESC: &Descriptor = log_descriptor_ref!(Level::Debug, "Message");
     const TRACE_DESC: &Descriptor = log_descriptor_ref!(Level::Trace, "Message");
 
-    let logger = PanicLogger::new();
-
     for (desc, prefix) in [
         (FATAL_DESC, "FATAL at root span in panic at"),
         (BUG_DESC, "BUG   at root span in panic at"),
@@ -600,9 +536,7 @@ fn test_panic_levels() {
         (DEBUG_DESC, "DEBUG at root span in panic at"),
         (TRACE_DESC, "TRACE at root span in panic at"),
     ] {
-        let result = catch_unwind_on_thread(&logger, |_logger| {
-            polog::default_log_related_panic(desc, None)
-        });
+        let result = catch_unwind_on_thread(|| polog::default_log_related_panic(desc, None));
         assert!(result.err().unwrap().starts_with(prefix));
     }
 }

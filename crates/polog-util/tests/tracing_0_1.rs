@@ -2,22 +2,24 @@
 #![allow(unused_crate_dependencies, reason = "okay in tests")]
 #![expect(clippy::unwrap_used, reason = "okay in tests")]
 
+use polog::Logger;
 use polog_test_helpers::check_handler;
-use polog_test_helpers::tracker::Tracker;
 use polog_util::bridges::tracing_0_1::TracingBridge;
 use polog_util::delegators::tracing_0_1::ViaTracing;
+use polog_util_test_helpers::tracker::Tracker;
 
 #[expect(clippy::too_many_lines, reason = "better to keep together")]
 #[test]
 fn test_tracing_global() {
     let tracker = Tracker::default();
     tracker.set_details_enabled(true);
-    TracingBridge::new(tracker.clone())
+    TracingBridge::new(Logger::new(tracker.clone()))
         .try_install_global()
         .unwrap();
 
-    let mut logger =
-        tracing_0_1::dispatcher::get_default(|dispatch| ViaTracing::new(dispatch.clone()));
+    let mut logger = Logger::new(tracing_0_1::dispatcher::get_default(|dispatch| {
+        ViaTracing::new(dispatch.clone())
+    }));
 
     for _ in 0..2 {
         polog::info!(&mut logger, "Info"; key = "value");
@@ -130,8 +132,6 @@ fn test_tracing_global() {
         ]
     );
 
-    check_handler::check_basic_dyn_handler_fns(&mut logger);
-    check_handler::check_basic_handler_fns(&mut logger, Some(&()));
-    check_handler::check_basic_borrowing_handler_fns(&mut logger, Some(&()));
-    check_handler::check_basic_shared_handler_fns(&mut logger);
+    check_handler::check_basic_handler_fns(logger.handler());
+    check_handler::check_basic_logger_fns(&logger);
 }

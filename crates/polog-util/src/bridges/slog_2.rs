@@ -2,7 +2,7 @@
 
 use core::error::Error;
 
-use polog::Handler;
+use polog::{Handler, Logger};
 use slog_2::KV;
 
 use crate::util::MaybeStaticStr;
@@ -17,38 +17,44 @@ use crate::{
 ///
 /// [`polog::Handler`]: polog::Handler
 /// [`slog::Drain`]: slog_2::Drain
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default, Debug)]
-pub struct SlogBridge<H> {
-    handler: H,
+#[derive(Debug)]
+pub struct SlogBridge<H>
+where
+    H: 'static + Send + Sync + Handler<()>,
+{
+    logger: Logger<H>,
 }
 
-impl<H> SlogBridge<H> {
+impl<H> SlogBridge<H>
+where
+    H: 'static + Send + Sync + Handler<()>,
+{
     /// Creates a new bridge from `slog` 2.x to `polog`.
     #[inline]
     #[must_use]
-    pub const fn new(handler: H) -> Self {
-        Self { handler }
+    pub const fn new(logger: Logger<H>) -> Self {
+        Self { logger }
     }
 
-    /// Returns a reference to the wrapped handler.
+    /// Returns a reference to the wrapped logger.
     #[inline]
     #[must_use]
-    pub const fn handler(&self) -> &H {
-        &self.handler
+    pub const fn logger(&self) -> &Logger<H> {
+        &self.logger
     }
 
-    /// Returns a mutable reference to the wrapped handler.
+    /// Returns a mutable reference to the wrapped logger.
     #[inline]
     #[must_use]
-    pub const fn handler_mut(&mut self) -> &mut H {
-        &mut self.handler
+    pub const fn logger_mut(&mut self) -> &mut Logger<H> {
+        &mut self.logger
     }
 
-    /// Consumes the middleware, returning the wrapped handler.
+    /// Consumes the middleware, returning the wrapped logger.
     #[inline]
     #[must_use]
-    pub fn into_handler(self) -> H {
-        self.handler
+    pub fn into_logger(self) -> Logger<H> {
+        self.logger
     }
 
     /// Creates a `slog` logger that drains into this handler.
@@ -58,7 +64,7 @@ impl<H> SlogBridge<H> {
     #[inline]
     pub fn into_slog_logger(self) -> slog_2::Logger
     where
-        H: Handler<()> + ExternalHandler<()>,
+        H: 'static + Send + Sync + Handler<()> + ExternalHandler<()>,
     {
         slog_2::Logger::root(self, slog_2::o!())
     }
@@ -66,7 +72,7 @@ impl<H> SlogBridge<H> {
 
 impl<H> slog_2::Drain for SlogBridge<H>
 where
-    H: Handler<()> + ExternalHandler<()>,
+    H: Send + Sync + Handler<()> + ExternalHandler<()>,
 {
     type Ok = ();
     type Err = slog_2::Never;
@@ -77,28 +83,22 @@ where
         record: &slog_2::Record<'_>,
         values: &slog_2::OwnedKVList,
     ) -> Result<Self::Ok, Self::Err> {
-        if H::is_enabled_external(&self.handler, record) {
-            H::log_external(
-                &mut self.handler.clone(),
-                record,
-                &(record, values),
-                None,
-                (),
-            );
+        if H::is_enabled_external(self.logger.handler(), record) {
+            H::log_external(self.logger.handler(), record, &(record, values), None, ());
         }
         Ok(())
     }
 
     #[inline]
     fn flush(&self) -> Result<(), slog_2::FlushError> {
-        H::flush_blocking(&mut self.handler.clone());
+        H::flush_blocking(self.logger.handler());
         Ok(())
     }
 
     // This method is not automatically called by `slog` macros.
     #[inline]
     fn is_enabled(&self, level: slog_2::Level) -> bool {
-        H::is_enabled_external(&self.handler, &level)
+        H::is_enabled_external(self.logger.handler(), &level)
     }
 }
 
@@ -352,13 +352,15 @@ fn key_as_str(key: &slog_2::Key) -> MaybeStaticStr<'_> {
 
 #[cfg(test)]
 mod tests {
+    use polog::Logger;
+
     use crate::bridges::slog_2::SlogBridge;
 
     #[test]
     fn test_slog_bridge_accessors() {
-        let mut enricher = SlogBridge::new(123);
-        assert_eq!(enricher.handler(), &123);
-        assert_eq!(enricher.handler_mut(), &123);
-        assert_eq!(enricher.into_handler(), 123);
+        let mut enricher = SlogBridge::new(Logger::new(polog::Discard));
+        assert_eq!(enricher.logger().handler(), &polog::Discard);
+        assert_eq!(enricher.logger_mut().handler(), &polog::Discard);
+        assert_eq!(enricher.into_logger().handler(), &polog::Discard);
     }
 }
