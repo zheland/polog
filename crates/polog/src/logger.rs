@@ -1,6 +1,6 @@
 #[cfg(feature = "alloc")]
 use crate::SpanIdGenerator;
-use crate::{Descriptor, DynLogArgs, Level, SpanId};
+use crate::{Descriptor, Level, LogArgs, SpanId};
 
 use core::fmt;
 
@@ -222,7 +222,7 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
     #[inline]
     pub fn log<'b, Args>(&self, descriptor: &'static Descriptor, args: &mut Args)
     where
-        Args: DynLogArgs<'b>,
+        Args: LogArgs<'b>,
     {
         #[cfg(feature = "alloc")]
         self.shared.handler.log(descriptor, args, self.span.id, ());
@@ -237,7 +237,7 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
     #[must_use = "if unused, the span will be immediately closed"]
     pub fn span<'b, Args>(&self, descriptor: &'static Descriptor, args: &mut Args) -> Self
     where
-        Args: DynLogArgs<'b>,
+        Args: LogArgs<'b>,
     {
         #[cfg(feature = "alloc")]
         let span_id = self.shared.span_id_generator.generate();

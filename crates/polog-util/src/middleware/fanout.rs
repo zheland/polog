@@ -137,7 +137,7 @@ where
     fn log(
         &self,
         descriptor: &'static Descriptor,
-        args: &mut (dyn '_ + polog::DynLogArgs<'_>),
+        args: &mut (dyn '_ + polog::LogArgs<'_>),
         span_id: Option<SpanId>,
         context: Context,
     ) {
@@ -148,7 +148,7 @@ where
     fn enter_span(
         &self,
         descriptor: &'static Descriptor,
-        args: &mut (dyn '_ + polog::DynLogArgs<'_>),
+        args: &mut (dyn '_ + polog::LogArgs<'_>),
         parent_span_id: Option<SpanId>,
         span_id: SpanId,
         context: Context,
@@ -422,7 +422,7 @@ macro_rules! impl_variadic {
             fn log(
                 &self,
                 descriptor: &'static Descriptor,
-                args: &mut (dyn '_ + polog::DynLogArgs<'_>),
+                args: &mut (dyn '_ + polog::LogArgs<'_>),
                 span_id: Option<SpanId>,
                 context: Context,
             ) {
@@ -477,7 +477,7 @@ macro_rules! impl_variadic {
                         );
                     }
                 } else if num_enabled > 1 {
-                    let shared = TakeSharedLogArgs::take_shared_displayable_args(args);
+                    let shared = TakeSharedLogArgs::take_shared_log_args(args);
                     if is_enabled[$field_1] {
                         let mut args = shared.clone();
                         <$type_1>::log(
@@ -515,7 +515,7 @@ macro_rules! impl_variadic {
             fn enter_span(
                 &self,
                 descriptor: &'static Descriptor,
-                args: &mut (dyn '_ + polog::DynLogArgs<'_>),
+                args: &mut (dyn '_ + polog::LogArgs<'_>),
                 parent_span_id: Option<SpanId>,
                 span_id: SpanId,
                 context: Context,
@@ -587,7 +587,7 @@ macro_rules! impl_variadic {
                         );
                     }
                 } else if num_enabled > 1 {
-                    let shared = TakeSharedLogArgs::take_shared_displayable_args(args);
+                    let shared = TakeSharedLogArgs::take_shared_log_args(args);
                     if is_enabled[$field_1] {
                         let mut args = shared.clone();
                         <$type_1>::enter_span(
@@ -1504,7 +1504,7 @@ impl_variadics! {
 #[cfg(test)]
 mod tests {
     use polog::{
-        ArgsSlot, Descriptor, Discard, Handler, Level, LevelFilter, Logger, PollInstrument,
+        Descriptor, Discard, Handler, Level, LevelFilter, LogArgsSlot, Logger, PollInstrument,
         SpanIdGenerator, log_descriptor_ref,
     };
     use polog_test_helpers::accept_all::AcceptAll;
@@ -1959,8 +1959,8 @@ mod tests {
         let span_id = span_id_generator.generate();
         assert_eq!(tracker1.take_events(), [""; 0]);
 
-        handler.log(TRACE_DESC, &mut ArgsSlot(Some(())), None, ());
-        handler.enter_span(TRACE_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
+        handler.log(TRACE_DESC, &mut LogArgsSlot(Some(())), None, ());
+        handler.enter_span(TRACE_DESC, &mut LogArgsSlot(Some(())), None, span_id, ());
         handler.exit_span(TRACE_DESC, span_id, ());
         assert_eq!(
             tracker1.take_events(),
@@ -1977,7 +1977,7 @@ mod tests {
             ]
         );
 
-        handler.enter_span(TRACE_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
+        handler.enter_span(TRACE_DESC, &mut LogArgsSlot(Some(())), None, span_id, ());
         handler.enter_poll_span(TRACE_DESC, span_id, ());
         handler.pending_poll_span(TRACE_DESC, span_id, ());
         handler.enter_poll_span(TRACE_DESC, span_id, ());
@@ -2018,8 +2018,8 @@ mod tests {
         let span_id = span_id_generator.generate();
         assert_eq!(tracker1.take_events(), [""; 0]);
 
-        handler.log(TRACE_DESC, &mut ArgsSlot(Some(())), None, ());
-        handler.enter_span(TRACE_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
+        handler.log(TRACE_DESC, &mut LogArgsSlot(Some(())), None, ());
+        handler.enter_span(TRACE_DESC, &mut LogArgsSlot(Some(())), None, span_id, ());
         handler.exit_span(TRACE_DESC, span_id, ());
         for tracker in [&tracker1, &tracker2, &tracker3, &tracker4] {
             assert_eq!(
@@ -2038,7 +2038,7 @@ mod tests {
             );
         }
 
-        handler.enter_span(TRACE_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
+        handler.enter_span(TRACE_DESC, &mut LogArgsSlot(Some(())), None, span_id, ());
         handler.enter_poll_span(TRACE_DESC, span_id, ());
         handler.pending_poll_span(TRACE_DESC, span_id, ());
         handler.enter_poll_span(TRACE_DESC, span_id, ());

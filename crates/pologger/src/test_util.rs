@@ -1,4 +1,4 @@
-use polog::{ArgsSlot, Descriptor, Handler, Level, SpanIdGenerator, log_descriptor_ref};
+use polog::{Descriptor, Handler, Level, LogArgsSlot, SpanIdGenerator, log_descriptor_ref};
 
 /// Builds a [`NonZero`] value at compile time.
 #[macro_export]
@@ -40,11 +40,11 @@ where
     let span_id_generator = SpanIdGenerator::new();
     let span_id = span_id_generator.generate();
 
-    logger.log(INFO_DESC, &mut ArgsSlot(Some(())), None, ());
-    logger.enter_span(INFO_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
+    logger.log(INFO_DESC, &mut LogArgsSlot(Some(())), None, ());
+    logger.enter_span(INFO_DESC, &mut LogArgsSlot(Some(())), None, span_id, ());
     logger.exit_span(INFO_DESC, span_id, ());
 
-    logger.enter_span(INFO_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
+    logger.enter_span(INFO_DESC, &mut LogArgsSlot(Some(())), None, span_id, ());
     logger.enter_poll_span(INFO_DESC, span_id, ());
     logger.pending_poll_span(INFO_DESC, span_id, ());
     logger.enter_poll_span(INFO_DESC, span_id, ());

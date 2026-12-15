@@ -164,7 +164,7 @@ where
     fn log(
         &self,
         descriptor: &'static Descriptor,
-        args: &mut (dyn '_ + polog::DynLogArgs<'_>),
+        args: &mut (dyn '_ + polog::LogArgs<'_>),
         _span_id: Option<SpanId>,
         _context: Context,
     ) {
@@ -175,7 +175,7 @@ where
     fn enter_span(
         &self,
         descriptor: &'static Descriptor,
-        args: &mut (dyn '_ + polog::DynLogArgs<'_>),
+        args: &mut (dyn '_ + polog::LogArgs<'_>),
         _parent_span_id: Option<SpanId>,
         _span_id: SpanId,
         _context: Context,
@@ -377,7 +377,7 @@ where
 fn log<D>(
     logger: &slog::Logger<D>,
     descriptor: &Descriptor,
-    args: &(dyn '_ + polog::DynLogArgs<'_>),
+    args: &(dyn '_ + polog::LogArgs<'_>),
 ) where
     D: Send + Sync + slog::Drain<Ok = (), Err = !>,
 {
@@ -522,7 +522,7 @@ where
 #[derive(Copy, Clone)]
 struct ArgsSerializer<'a, 'b> {
     keys: &'static [&'static str],
-    values: &'a (dyn 'b + polog::DynLogArgs<'b>),
+    values: &'a (dyn 'b + polog::LogArgs<'b>),
     _lt: PhantomData<&'a ()>,
 }
 

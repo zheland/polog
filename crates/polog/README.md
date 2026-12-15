@@ -35,7 +35,7 @@ It separates the call‑site API from the backend [`Handler`].
 
 Every log or span call site creates a static [`Descriptor`] and passes a
 heterogeneous tuple of key‑value arguments to the handler as a
-[`&mut dyn DynLogArgs`].
+[`&mut dyn LogArgs`].
 A same‑thread handler formats those arguments directly.
 An off‑thread handler converts them into a `'static + Send + Sync` form via
 [`TakeSharedLogArgs`] and defers formatting until the event is
@@ -190,9 +190,9 @@ Table of the approximately closest concepts in log‑related crates:
 | `Logger` | `log!` macros / global `log::logger()` | `tracing::Span` / `tracing::Dispatch` | `slog::Logger` |
 | `Handler<Context>` | `&'static dyn log::Log` / `Arc<dyn Log>` | `tracing::Subscriber` | `slog::Drain` |
 | `Descriptor` | `log::Metadata` / `log::Record` | `tracing::Metadata` / `tracing::Event` | `slog::RecordStatic` / `slog::Record` |
-| `DynLogArgs` / `Arg` / `Args` | `log::kv::Value` / `log::kv::Source` | `tracing::field::Value` / `ValueSet` | `slog::Value` / `slog::KV` |
+| `LogArgs` / `Arg` / `Args` | `log::kv::Value` / `log::kv::Source` | `tracing::field::Value` / `ValueSet` | `slog::Value` / `slog::KV` |
 | `ContextArgs` | — | — | — |
-| `ArgsSlot` / `SharedLogArgsSlot` | — | — | — |
+| `LogArgsSlot` / `SharedLogArgsSlot` | — | — | — |
 | `PollInstrumented` | — | `tracing::Instrumented<F>` | — |
 | `SpanId` | — | `tracing::span::Id` | — |
 
@@ -262,7 +262,7 @@ Primary traits:
 - [`PollInstrument`]: An extension trait for wrapping a future factory with
   poll instrumentation.
 - [`IntoSendable`]: A trait to convert a value into sendable static form.
-- [`DynLogArgs<'a>`]: A trait for heterogeneous tuples used for log
+- [`LogArgs<'a>`]: A trait for heterogeneous tuples used for log
   arguments. Subtrait of `DynDisplayableArgs<'a>` and
   `TakeSharedLogArgs<'a>`.
 - [`TakeSharedLogArgs<'a>`]: Conversion of an args slot into a
@@ -286,7 +286,7 @@ Primary structs:
 - [`Descriptor`]: Metadata describing a span or event.
 - [`PollInstrumented`]: A future wrapper that emits per‑poll events on a
   `Detached` span.
-- [`ArgsSlot`]: An `Option`-like slot holding a heterogeneous argument
+- [`LogArgsSlot`]: An `Option`-like slot holding a heterogeneous argument
   tuple (local, unconverted).
 - [`SharedLogArgsSlot`]: An `Option`-like slot holding arguments
   already converted to a `'static + Send + Sync` form.
@@ -550,7 +550,7 @@ polog::error!(
     let logger = &*(&logger);
     if polog::Logger::is_enabled(logger, descriptor) {
         // Internally passes arguments as a nested tuple.
-        let mut args = polog::ArgsSlot(Some((
+        let mut args = polog::LogArgsSlot(Some((
             (
                 polog::Arg(std_print),
                 polog::Arg(polog::ViaDisplay(std_display)),
@@ -753,7 +753,7 @@ distinct lifetimes, ownership, and visibility:
 | Category | Type | Origin | Purpose |
 |:--:|:--:|:--:|:--:|
 | Descriptor | [`Descriptor`] | Macro‑generated `'static` | Level, module path, optional target,<br>message, key names, source location. |
-| Log args | `impl `[`DynLogArgs<'a>`] | Call site | User‑supplied structured values. |
+| Log args | `impl `[`LogArgs<'a>`] | Call site | User‑supplied structured values. |
 | Context args | `impl `[`ContextArgs`] | Middleware `Handler` | Metadata injected by the middleware<br>around a call site. |
 
 ### Descriptor
@@ -776,14 +776,14 @@ A log event's arguments pass through three forms:
 
 | Stage | Type | Where |
 |:--:|:--:|:--:|
-| Caller (input) | `ArgsSlot<A>` where `A: DynLogArgs<'a>` | Constructed by the macro |
-| Handler input | `&mut dyn DynLogArgs<'_>` | `Handler::log` / `enter_span` |
-| Converted (shared) | `SharedLogArgsSlot` | After `take_shared_displayable_args` |
+| Caller (input) | `LogArgsSlot<A>` where `A: LogArgs<'a>` | Constructed by the macro |
+| Handler input | `&mut dyn LogArgs<'_>` | `Handler::log` / `enter_span` |
+| Converted (shared) | `SharedLogArgsSlot` | After `take_shared_log_args` |
 | Converted inner | `Arc<dyn 'static + Send + Sync + DynDisplayableArgs<'static>>` | Payload of the slot |
 
 Two properties matter for correct composition:
-- `TakeSharedLogArgs::take_shared_displayable_args()` consumes the
-  tuple on an `ArgsSlot`. Calling it again leaves the slot empty. Middleware
+- `TakeSharedLogArgs::take_shared_log_args()` consumes the
+  tuple on an `LogArgsSlot`. Calling it again leaves the slot empty. Middleware
   that dispatches the same event to more than one branch converts once and
   clones the resulting slot (a single `Arc` refcount bump) per branch.
 - The `Arc<dyn 'static + Send + Sync + DynDisplayableArgs<'static>>` payload
@@ -846,7 +846,7 @@ impl SameThreadHandler {
     fn log(
         &self,
         descriptor: &'static Descriptor,
-        args: &mut (dyn '_ + polog::DynLogArgs<'_>),
+        args: &mut (dyn '_ + polog::LogArgs<'_>),
         _span_id: Option<SpanId>,
         _context: Context,
     ) {
@@ -870,7 +870,7 @@ impl SameThreadHandler {
     fn enter_span(
         &self,
         _descriptor: &'static Descriptor,
-        _args: &mut (dyn '_ + polog::DynLogArgs<'_>),
+        _args: &mut (dyn '_ + polog::LogArgs<'_>),
         _parent_span_id: Option<SpanId>,
         _span_id: SpanId,
         _context: Context,
@@ -938,11 +938,11 @@ where
     fn log(
         &self,
         descriptor: &'static Descriptor,
-        args: &mut (dyn '_ + polog::DynLogArgs<'_>),
+        args: &mut (dyn '_ + polog::LogArgs<'_>),
         span_id: Option<SpanId>,
         _: Context,
     ) {
-        let slot = args.take_shared_displayable_args();
+        let slot = args.take_shared_log_args();
         if let Some(shared_args) = slot.0 {
             self.tx.send((descriptor, shared_args, span_id)).ok();
         }
@@ -951,7 +951,7 @@ where
     fn enter_span(
         &self,
         _descriptor: &'static Descriptor,
-        _args: &mut (dyn '_ + polog::DynLogArgs<'_>),
+        _args: &mut (dyn '_ + polog::LogArgs<'_>),
         _parent_span_id: Option<SpanId>,
         _span_id: SpanId,
         _context: Context,
@@ -1246,7 +1246,7 @@ backend sees only rendered text: `123` arrives as `"123"`, `None` as
 
 A structured backend has two opt-in paths:
 
-1. **Off‑thread handler.** After `take_shared_displayable_args`, the handler
+1. **Off‑thread handler.** After `take_shared_log_args`, the handler
    receives an `Arc<dyn DynDisplayableArgs<'static>>`. Its `'static` bound
    unlocks `Args::nth_arg_as_dyn_any`, so the handler can downcast
    recognized `'static` types (`i64`, `bool`, `&'static str`,
@@ -1394,9 +1394,9 @@ trait IntoSendable<A: Allocator> {
 The problem is everything above it.
 
 Every trait that names `IntoSendable` gains a parameter:
-- `DynLogArgs<'a, A>` bounds the argument tuple.
+- `LogArgs<'a, A>` bounds the argument tuple.
 - `Handler<Context, A>` gains a parameter, because `log` and `enter_span`
-  need `Args: DynLogArgs<'a, A>`.
+  need `Args: LogArgs<'a, A>`.
 - `Logger<A>` and `LoggerExt<A>` gain a parameter, so every function that
   accepts `&mut L where L: Logger` becomes allocator-generic.
 - Every middleware implementation must propagate `A` through its own trait
@@ -1641,10 +1641,10 @@ additional terms or conditions.
 [`Handler`]: https://docs.rs/polog/latest/polog/trait.Handler.html
 [`Args`]: https://docs.rs/polog/latest/polog/trait.Args.html
 [`DynArgs<T>`]: https://docs.rs/polog/latest/polog/trait.DynArgs.html
-[`DynLogArgs`]: https://docs.rs/polog/latest/polog/trait.DynLogArgs.html
+[`LogArgs`]: https://docs.rs/polog/latest/polog/trait.LogArgs.html
 [`DynDisplayableArgs`]: https://docs.rs/polog/latest/polog/trait.DynDisplayableArgs.html
 [`TakeSharedLogArgs`]: https://docs.rs/polog/latest/polog/trait.TakeSharedLogArgs.html
-[`ArgsSlot`]: https://docs.rs/polog/latest/polog/struct.ArgsSlot.html
+[`LogArgsSlot`]: https://docs.rs/polog/latest/polog/struct.LogArgsSlot.html
 [`SharedLogArgsSlot`]: https://docs.rs/polog/latest/polog/struct.SharedLogArgsSlot.html
 [`SharedLogArgs`]: https://docs.rs/polog/latest/polog/type.SharedLogArgs.html
 [`ContextArgs`]: https://docs.rs/polog/latest/polog/trait.ContextArgs.html

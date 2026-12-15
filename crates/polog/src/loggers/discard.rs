@@ -1,4 +1,4 @@
-use crate::{BaseHandler, ContextArgs, Descriptor, DynLogArgs, Handler, SpanId};
+use crate::{BaseHandler, ContextArgs, Descriptor, Handler, LogArgs, SpanId};
 
 /// A no-op [`Handler`] that discards every event and span.
 ///
@@ -37,7 +37,7 @@ where
     fn log(
         &self,
         _descriptor: &'static Descriptor,
-        _args: &mut (dyn '_ + DynLogArgs<'_>),
+        _args: &mut (dyn '_ + LogArgs<'_>),
         _span_id: Option<SpanId>,
         _context: Context,
     ) {
@@ -47,7 +47,7 @@ where
     fn enter_span(
         &self,
         _descriptor: &'static Descriptor,
-        _args: &mut (dyn '_ + DynLogArgs<'_>),
+        _args: &mut (dyn '_ + LogArgs<'_>),
         _parent_span_id: Option<SpanId>,
         _span_id: SpanId,
         _context: Context,

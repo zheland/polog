@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use polog::{
-    BaseHandler, ContextArgs, Descriptor, DynLogArgs, Handler, Level, LevelFilter, SharedLogArgs,
+    BaseHandler, ContextArgs, Descriptor, Handler, Level, LevelFilter, LogArgs, SharedLogArgs,
     SharedLogArgsSlot, SpanId,
 };
 
@@ -571,7 +571,7 @@ impl<H, Context, CustomEvent, CustomHandler>
                 keys: &["num_events_dropped"],
             );
             let args = polog::locate_and_parse_values!(num_events_dropped);
-            let mut args = polog::ArgsSlot(Some(args));
+            let mut args = polog::LogArgsSlot(Some(args));
             if self.handler.is_enabled(descriptor) {
                 self.handler.log(descriptor, &mut args, None, ());
             }
@@ -925,11 +925,11 @@ where
     fn log(
         &self,
         descriptor: &'static Descriptor,
-        args: &mut (dyn '_ + DynLogArgs<'_>),
+        args: &mut (dyn '_ + LogArgs<'_>),
         span_id: Option<SpanId>,
         context: Context,
     ) {
-        let args = args.take_shared_displayable_args();
+        let args = args.take_shared_log_args();
         if let SharedLogArgsSlot(Some(args)) = args {
             self.send_with_backpressure(
                 Event::Log {
@@ -947,12 +947,12 @@ where
     fn enter_span(
         &self,
         descriptor: &'static Descriptor,
-        args: &mut (dyn '_ + DynLogArgs<'_>),
+        args: &mut (dyn '_ + LogArgs<'_>),
         parent_span_id: Option<SpanId>,
         span_id: SpanId,
         context: Context,
     ) {
-        let args = args.take_shared_displayable_args();
+        let args = args.take_shared_log_args();
         if let SharedLogArgsSlot(Some(args)) = args {
             self.send_with_backpressure(
                 Event::EnterSpan {

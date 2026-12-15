@@ -1,4 +1,4 @@
-use polog::{BaseHandler, ContextArgs, Descriptor, DynLogArgs, Handler, SpanId};
+use polog::{BaseHandler, ContextArgs, Descriptor, Handler, LogArgs, SpanId};
 
 /// A no-op [`Handler`] for tests that accepts every event but emits
 /// nothing.
@@ -51,7 +51,7 @@ where
     fn log(
         &self,
         _descriptor: &'static Descriptor,
-        _args: &mut (dyn '_ + DynLogArgs<'_>),
+        _args: &mut (dyn '_ + LogArgs<'_>),
         _span_id: Option<SpanId>,
         _context: Context,
     ) {
@@ -61,7 +61,7 @@ where
     fn enter_span(
         &self,
         _descriptor: &'static Descriptor,
-        _args: &mut (dyn '_ + DynLogArgs<'_>),
+        _args: &mut (dyn '_ + LogArgs<'_>),
         _parent_span_id: Option<SpanId>,
         _span_id: SpanId,
         _context: Context,

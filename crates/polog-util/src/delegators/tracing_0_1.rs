@@ -145,7 +145,7 @@ impl ViaTracing {
     fn log_impl(
         &self,
         descriptor: &'static Descriptor,
-        args: &(dyn '_ + polog::DynLogArgs<'_>),
+        args: &(dyn '_ + polog::LogArgs<'_>),
         span_id: Option<SpanId>,
     ) {
         let data = self.static_data_for(descriptor);
@@ -168,7 +168,7 @@ impl ViaTracing {
     fn enter_span_impl(
         &self,
         descriptor: &'static Descriptor,
-        args: &(dyn '_ + polog::DynLogArgs<'_>),
+        args: &(dyn '_ + polog::LogArgs<'_>),
         parent_span_id: Option<SpanId>,
         span_id: SpanId,
     ) {
@@ -228,7 +228,7 @@ where
     fn log(
         &self,
         descriptor: &'static Descriptor,
-        args: &mut (dyn '_ + polog::DynLogArgs<'_>),
+        args: &mut (dyn '_ + polog::LogArgs<'_>),
         span_id: Option<SpanId>,
         _context: Context,
     ) {
@@ -239,7 +239,7 @@ where
     fn enter_span(
         &self,
         descriptor: &'static Descriptor,
-        args: &mut (dyn '_ + polog::DynLogArgs<'_>),
+        args: &mut (dyn '_ + polog::LogArgs<'_>),
         parent_span_id: Option<SpanId>,
         span_id: SpanId,
         _context: Context,
@@ -361,7 +361,7 @@ impl LeakedData {
 #[inline]
 fn with_values<R>(
     metadata: &'static Metadata<'static>,
-    args: &(dyn '_ + polog::DynLogArgs<'_>),
+    args: &(dyn '_ + polog::LogArgs<'_>),
     cb: impl FnOnce(&ValueSet<'_>) -> R,
 ) -> R {
     let num_args = metadata.fields().len();

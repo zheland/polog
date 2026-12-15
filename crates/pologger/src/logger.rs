@@ -15,7 +15,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use parking_lot::{Mutex, RwLock};
 use polog::{
-    ArgsSlot, BaseHandler, ContextArgs, Descriptor, DynLogArgs, Handler, Level, LevelFilter, SpanId,
+    BaseHandler, ContextArgs, Descriptor, Handler, Level, LevelFilter, LogArgs, LogArgsSlot, SpanId,
 };
 use polog_util::{
     ArgsExt, BaseExternalHandler, ExternalArgs, ExternalArgsVisitor, ExternalDescriptor,
@@ -80,7 +80,7 @@ pub struct LoggerConfig {
 #[derive(Clone)]
 struct Entry<'a, 'b, Context> {
     descriptor: &'static Descriptor,
-    args: &'a (dyn 'b + DynLogArgs<'b>),
+    args: &'a (dyn 'b + LogArgs<'b>),
     parent_span_id: MaybeKnownSpanId,
     span_id: KnownSpanId,
     kind: FormatterEventKind,
@@ -376,7 +376,7 @@ impl<F> PologgerInner<F> {
     fn parse_fn_meta_attr(
         &mut self,
         descriptor: &'static Descriptor,
-        args: &(dyn '_ + DynLogArgs<'_>),
+        args: &(dyn '_ + LogArgs<'_>),
         flags: LoggerConfig,
     ) {
         if !descriptor.message.is_empty() {
@@ -394,7 +394,7 @@ impl<F> PologgerInner<F> {
             };
 
             if arg_name == "@fn" {
-                let shared_args = args.try_as_shared_displayable_args();
+                let shared_args = args.try_as_shared_log_args();
                 let value: Option<&&'static str> = (shared_args.0.as_ref())
                     .and_then(|shared_args| shared_args.try_nth_arg_as(param_idx));
 
@@ -453,7 +453,7 @@ where
     fn log(
         &self,
         descriptor: &'static Descriptor,
-        args: &mut (dyn '_ + DynLogArgs<'_>),
+        args: &mut (dyn '_ + LogArgs<'_>),
         span_id: Option<SpanId>,
         context: Context,
     ) {
@@ -482,7 +482,7 @@ where
     fn enter_span(
         &self,
         descriptor: &'static Descriptor,
-        args: &mut (dyn '_ + DynLogArgs<'_>),
+        args: &mut (dyn '_ + LogArgs<'_>),
         parent_span_id: Option<SpanId>,
         span_id: SpanId,
         context: Context,
@@ -540,7 +540,7 @@ where
         inner.log_entry(
             &Entry {
                 descriptor,
-                args: &ArgsSlot(Some(())),
+                args: &LogArgsSlot(Some(())),
                 parent_span_id: MaybeKnownSpanId::Unknown,
                 span_id: KnownSpanId::SpanId(span_id),
                 kind: FormatterEventKind::Exit,
@@ -574,7 +574,7 @@ where
         inner.log_entry(
             &Entry {
                 descriptor,
-                args: &ArgsSlot(Some(())),
+                args: &LogArgsSlot(Some(())),
                 parent_span_id: MaybeKnownSpanId::Unknown,
                 span_id: KnownSpanId::SpanId(span_id),
                 kind: FormatterEventKind::TaskPoll,
@@ -598,7 +598,7 @@ where
         inner.log_entry(
             &Entry {
                 descriptor,
-                args: &ArgsSlot(Some(())),
+                args: &LogArgsSlot(Some(())),
                 parent_span_id: MaybeKnownSpanId::Unknown,
                 span_id: KnownSpanId::SpanId(span_id),
                 kind: FormatterEventKind::TaskPending,
@@ -617,7 +617,7 @@ where
         inner.log_entry(
             &Entry {
                 descriptor,
-                args: &ArgsSlot(Some(())),
+                args: &LogArgsSlot(Some(())),
                 parent_span_id: MaybeKnownSpanId::Unknown,
                 span_id: KnownSpanId::SpanId(span_id),
                 kind: FormatterEventKind::TaskReady,
@@ -1917,7 +1917,7 @@ mod tests {
     use std::time::SystemTime;
 
     use parking_lot::RwLock;
-    use polog::{ArgsSlot, Descriptor, Handler, Level, Logger, SpanId, log_descriptor_ref};
+    use polog::{Descriptor, Handler, Level, LogArgsSlot, Logger, SpanId, log_descriptor_ref};
 
     use crate::logger::Entry;
     use crate::test_util::{assert_eq_with_wildcards, emit_handler_events};
@@ -2110,7 +2110,7 @@ mod tests {
 
         handler.log(
             INFO_DESC,
-            &mut ArgsSlot(Some(())),
+            &mut LogArgsSlot(Some(())),
             None,
             (polog::Arg(time),),
         );
@@ -2145,7 +2145,7 @@ mod tests {
         }
 
         let descriptor = polog::log_descriptor_ref!(Level::Info, "", keys: &["key1", "key2"]);
-        let mut args = ArgsSlot(Some((polog::Arg("value1"), polog::Arg("value2"))));
+        let mut args = LogArgsSlot(Some((polog::Arg("value1"), polog::Arg("value2"))));
         let entry = Entry {
             descriptor,
             args: &mut args,

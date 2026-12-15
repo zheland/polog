@@ -3,7 +3,7 @@
 
 use either_1::Either;
 use polog::{
-    ArgsSlot, BaseHandler, Descriptor, Discard, Handler, Level, Logger, SpanIdGenerator,
+    BaseHandler, Descriptor, Discard, Handler, Level, LogArgsSlot, Logger, SpanIdGenerator,
     log_descriptor_ref,
 };
 use polog_test_helpers::check_handler;
@@ -58,8 +58,8 @@ fn test_either_low_level() {
     for handler in [handler1, handler2] {
         assert_eq!(tracker.take_events(), ["generate_span_id"]);
 
-        handler.log(TRACE_DESC, &mut ArgsSlot(Some(())), None, ());
-        handler.enter_span(TRACE_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
+        handler.log(TRACE_DESC, &mut LogArgsSlot(Some(())), None, ());
+        handler.enter_span(TRACE_DESC, &mut LogArgsSlot(Some(())), None, span_id, ());
         handler.exit_span(TRACE_DESC, span_id, ());
         assert_eq!(
             tracker.take_events(),
@@ -77,7 +77,7 @@ fn test_either_low_level() {
             ]
         );
 
-        handler.enter_span(TRACE_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
+        handler.enter_span(TRACE_DESC, &mut LogArgsSlot(Some(())), None, span_id, ());
         handler.enter_poll_span(TRACE_DESC, span_id, ());
         handler.pending_poll_span(TRACE_DESC, span_id, ());
         handler.enter_poll_span(TRACE_DESC, span_id, ());

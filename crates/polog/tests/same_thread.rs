@@ -7,7 +7,7 @@ use core::mem;
 use std::collections::VecDeque;
 
 use parking_lot::Mutex;
-use polog::{ContextArgs, DynLogArgs, Logger};
+use polog::{ContextArgs, LogArgs, Logger};
 use polog_test_helpers::producers;
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
@@ -76,7 +76,7 @@ where
     fn log(
         &self,
         descriptor: &'static polog::Descriptor,
-        args: &mut (dyn '_ + DynLogArgs<'_>),
+        args: &mut (dyn '_ + LogArgs<'_>),
         span_id: Option<polog::SpanId>,
         _context: Context,
     ) {
@@ -88,7 +88,7 @@ where
     fn enter_span(
         &self,
         descriptor: &'static polog::Descriptor,
-        args: &mut (dyn '_ + DynLogArgs<'_>),
+        args: &mut (dyn '_ + LogArgs<'_>),
         parent_span_id: Option<polog::SpanId>,
         span_id: polog::SpanId,
         _context: Context,
@@ -144,7 +144,7 @@ where
 
 fn convert_args_to_event_into(
     descriptor: &'static polog::Descriptor,
-    args: &(dyn '_ + DynLogArgs<'_>),
+    args: &(dyn '_ + LogArgs<'_>),
 ) -> EventInfo {
     let polog::Descriptor {
         kind: _,

@@ -1,48 +1,6 @@
 use core::fmt;
 
-use crate::{
-    DebuggableArgsBuilder, Descriptor, DynDisplayableArgs, SpanId, TakeSharedLogArgs,
-    default_log_related_panic,
-};
-
-/// A heterogeneous tuple of log and span arguments that supports inspecting,
-/// synchronous formatting and conversion to an owned, sendable form.
-///
-/// This trait is automatically implemented for any type that is:
-/// - Statically displayable via [`DynDisplayableMixedArgs<'a>`] where each
-///   [`Arg<T>`] leaf of `MixedArgs` implements `Display`.
-/// - Convertible to a sendable representation via [`IntoSendable`] where the
-///   resulting type is itself [`DynIntoSendableDisplayable<'static>`].
-///
-/// The `'a` lifetime is the lifetime of any values borrowed by the tuple.
-/// It bounds `Self` (`Self: 'a`) and determines the lifetime of the type-erased
-/// `&dyn Display` references produced by [`DynMixedArgs::nth_dyn`].
-///
-/// [`Arg<T>`]: crate::Arg
-/// [`DynMixedArgs::nth_dyn`]: crate::DynMixedArgs::nth_dyn
-pub trait DynLogArgs<'a>: 'a + DynDisplayableArgs<'a> + TakeSharedLogArgs<'a> {}
-impl<'a, T> DynLogArgs<'a> for T where
-    T: 'a + ?Sized + DynDisplayableArgs<'a> + TakeSharedLogArgs<'a>
-{
-}
-
-/// A heterogeneous tuple of log and span context arguments.
-///
-/// Context arguments are supplied by middleware [`Handler`] implementations
-/// and flow through the handler chain.
-/// They must be `'static + Send`, so they can be shared across threads.
-///
-/// This trait is automatically implemented for any type that is
-/// `'static + Send + DebuggableMixedArgsBuilder<'static>`.
-///
-/// `DebuggableMixedArgsBuilder` is required so that middleware and backends can
-/// format the full context when diagnosing enrichment, at the cost of requiring
-/// every context value to implement `Debug`.
-/// This is a deliberate trade: context values that cannot be formatted are
-/// context values that are hard to diagnose when the middleware chain
-/// misbehaves.
-pub trait ContextArgs: 'static + Send + Sync + DebuggableArgsBuilder<'static> {}
-impl<T> ContextArgs for T where T: ?Sized + 'static + Send + Sync + DebuggableArgsBuilder<'static> {}
+use crate::{ContextArgs, Descriptor, LogArgs, SpanId, default_log_related_panic};
 
 /// Functionality common to all [`Handler`] implementations.
 ///
@@ -230,7 +188,7 @@ where
     fn log(
         &self,
         descriptor: &'static Descriptor,
-        args: &mut (dyn '_ + DynLogArgs<'_>),
+        args: &mut (dyn '_ + LogArgs<'_>),
         span_id: Option<SpanId>,
         context: Context,
     );
@@ -249,7 +207,7 @@ where
     fn enter_span(
         &self,
         descriptor: &'static Descriptor,
-        args: &mut (dyn '_ + DynLogArgs<'_>),
+        args: &mut (dyn '_ + LogArgs<'_>),
         parent_span_id: Option<SpanId>,
         span_id: SpanId,
         context: Context,
@@ -360,7 +318,7 @@ macro_rules! propagate_handler_impl {
             fn log(
                 &$self,
                 descriptor: &'static Descriptor,
-                args: &mut (dyn '_ + DynLogArgs<'_>),
+                args: &mut (dyn '_ + LogArgs<'_>),
                 span_id: Option<SpanId>,
                 context: Context,
             ) {
@@ -377,7 +335,7 @@ macro_rules! propagate_handler_impl {
             fn enter_span(
                 &$self,
                 descriptor: &'static Descriptor,
-                args: &mut (dyn '_ + DynLogArgs<'_>),
+                args: &mut (dyn '_ + LogArgs<'_>),
                 parent_span_id: Option<SpanId>,
                 span_id: SpanId,
                 context: Context,
@@ -489,7 +447,7 @@ mod alloc_impls {
     use alloc::boxed::Box;
     use alloc::sync::Arc;
 
-    use crate::{BaseHandler, ContextArgs, Descriptor, DynLogArgs, Handler, SpanId};
+    use crate::{BaseHandler, ContextArgs, Descriptor, Handler, LogArgs, SpanId};
 
     propagate_base_handler_impl!(
         impl (H) BaseHandler for Box<H> where (H: ?Sized + BaseHandler),

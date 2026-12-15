@@ -6,9 +6,7 @@ use core::sync::atomic::{self, AtomicBool};
 use std::sync::Mutex;
 use std::vec::Vec;
 
-use polog::{
-    ContextArgs, Descriptor, DynLogArgs, Handler, Level, Logger, SpanId, log_descriptor_ref,
-};
+use polog::{ContextArgs, Descriptor, Handler, Level, LogArgs, Logger, SpanId, log_descriptor_ref};
 use polog_test_helpers::panic::catch_unwind_on_thread;
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
@@ -38,7 +36,7 @@ impl PanicHandler {
     fn log_impl(
         &self,
         descriptor: &'static Descriptor,
-        args: &(dyn '_ + DynLogArgs<'_>),
+        args: &(dyn '_ + LogArgs<'_>),
         span_id: Option<SpanId>,
     ) {
         let formatted_args = (0..args.num_args())
@@ -87,7 +85,7 @@ where
     fn log(
         &self,
         descriptor: &'static Descriptor,
-        args: &mut (dyn '_ + DynLogArgs<'_>),
+        args: &mut (dyn '_ + LogArgs<'_>),
         span_id: Option<SpanId>,
         _context: Context,
     ) {
@@ -98,7 +96,7 @@ where
     fn enter_span(
         &self,
         _descriptor: &'static Descriptor,
-        _args: &mut (dyn '_ + DynLogArgs<'_>),
+        _args: &mut (dyn '_ + LogArgs<'_>),
         _parent_span_id: Option<SpanId>,
         _span_id: SpanId,
         _context: Context,

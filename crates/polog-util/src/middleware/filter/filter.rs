@@ -1,4 +1,4 @@
-use polog::{BaseHandler, ContextArgs, Descriptor, DynLogArgs, Handler, LevelFilter, SpanId};
+use polog::{BaseHandler, ContextArgs, Descriptor, Handler, LevelFilter, LogArgs, SpanId};
 
 use crate::{BaseExternalHandler, ExternalArgs, ExternalDescriptor, ExternalHandler};
 
@@ -158,7 +158,7 @@ where
     fn log(
         &self,
         descriptor: &'static Descriptor,
-        args: &mut (dyn '_ + DynLogArgs<'_>),
+        args: &mut (dyn '_ + LogArgs<'_>),
         span_id: Option<SpanId>,
         context: Context,
     ) {
@@ -169,7 +169,7 @@ where
     fn enter_span(
         &self,
         descriptor: &'static Descriptor,
-        args: &mut (dyn '_ + DynLogArgs<'_>),
+        args: &mut (dyn '_ + LogArgs<'_>),
         parent_span_id: Option<SpanId>,
         span_id: SpanId,
         context: Context,
@@ -382,7 +382,7 @@ where
 #[cfg(test)]
 mod tests {
     use polog::{
-        ArgsSlot, Descriptor, Handler, Level, LevelFilter, Logger, SpanIdGenerator,
+        Descriptor, Handler, Level, LevelFilter, LogArgsSlot, Logger, SpanIdGenerator,
         log_descriptor_ref,
     };
     use polog_test_helpers::panic::catch_unwind_on_thread;
@@ -435,8 +435,8 @@ mod tests {
         let span_id = span_id_generator.generate();
         assert_eq!(tracker.take_events(), ["generate_span_id"]);
 
-        handler.log(TRACE_DESC, &mut ArgsSlot(Some(())), None, ());
-        handler.enter_span(TRACE_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
+        handler.log(TRACE_DESC, &mut LogArgsSlot(Some(())), None, ());
+        handler.enter_span(TRACE_DESC, &mut LogArgsSlot(Some(())), None, span_id, ());
         handler.exit_span(TRACE_DESC, span_id, ());
         handler.exit_span(TRACE_DESC, span_id, ());
         handler.exit_span(TRACE_DESC, span_id, ());
@@ -456,7 +456,7 @@ mod tests {
             ]
         );
 
-        handler.enter_span(TRACE_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
+        handler.enter_span(TRACE_DESC, &mut LogArgsSlot(Some(())), None, span_id, ());
         handler.enter_poll_span(TRACE_DESC, span_id, ());
         handler.pending_poll_span(TRACE_DESC, span_id, ());
         handler.enter_poll_span(TRACE_DESC, span_id, ());

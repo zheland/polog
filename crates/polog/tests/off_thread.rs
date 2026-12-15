@@ -3,7 +3,7 @@
 #![expect(clippy::unwrap_used, reason = "okay in tests")]
 
 use polog::{
-    Args, ContextArgs, DynDisplayableArgs, DynLogArgs, Handler, Logger, PollInstrument,
+    Args, ContextArgs, DynDisplayableArgs, Handler, LogArgs, Logger, PollInstrument,
     SharedLogArgsSlot,
 };
 use polog_test_helpers::producers;
@@ -161,7 +161,7 @@ where
     fn log(
         &self,
         descriptor: &'static polog::Descriptor,
-        args: &mut (dyn '_ + DynLogArgs<'_>),
+        args: &mut (dyn '_ + LogArgs<'_>),
         span_id: Option<polog::SpanId>,
         _context: Context,
     ) {
@@ -169,7 +169,7 @@ where
             .send(RawEvent::Log {
                 info: RawEventInfo {
                     descriptor,
-                    args: args.take_shared_displayable_args(),
+                    args: args.take_shared_log_args(),
                 },
                 span_id,
             })
@@ -180,7 +180,7 @@ where
     fn enter_span(
         &self,
         descriptor: &'static polog::Descriptor,
-        args: &mut (dyn '_ + DynLogArgs<'_>),
+        args: &mut (dyn '_ + LogArgs<'_>),
         parent_span_id: Option<polog::SpanId>,
         span_id: polog::SpanId,
         _context: Context,
@@ -189,7 +189,7 @@ where
             .send(RawEvent::Enter {
                 info: RawEventInfo {
                     descriptor,
-                    args: args.take_shared_displayable_args(),
+                    args: args.take_shared_log_args(),
                 },
                 parent_span_id,
                 span_id,

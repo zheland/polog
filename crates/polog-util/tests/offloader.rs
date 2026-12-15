@@ -8,7 +8,7 @@ use std::time::Instant;
 use std::{format, vec};
 
 use polog::{
-    ArgsSlot, BaseHandler, Descriptor, Handler, Level, LevelFilter, Logger, SpanIdGenerator,
+    BaseHandler, Descriptor, Handler, Level, LevelFilter, LogArgsSlot, Logger, SpanIdGenerator,
     log_descriptor_ref,
 };
 use polog_test_helpers::panic::catch_unwind_on_thread;
@@ -124,8 +124,8 @@ fn test_offloader_low_level() {
     handler.flush_blocking();
     assert_eq!(tracker.take_events(), ["flush_blocking",]);
 
-    handler.log(INFO_DESC, &mut ArgsSlot(Some(())), None, ());
-    handler.enter_span(INFO_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
+    handler.log(INFO_DESC, &mut LogArgsSlot(Some(())), None, ());
+    handler.enter_span(INFO_DESC, &mut LogArgsSlot(Some(())), None, span_id, ());
     handler.exit_span(INFO_DESC, span_id, ());
     handler.flush_blocking();
 
@@ -146,7 +146,7 @@ fn test_offloader_low_level() {
         ]
     );
 
-    handler.enter_span(INFO_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
+    handler.enter_span(INFO_DESC, &mut LogArgsSlot(Some(())), None, span_id, ());
     handler.enter_poll_span(INFO_DESC, span_id, ());
     handler.pending_poll_span(INFO_DESC, span_id, ());
     handler.enter_poll_span(INFO_DESC, span_id, ());

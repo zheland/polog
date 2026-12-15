@@ -186,7 +186,7 @@ macro_rules! log {
         let logger = &*$logger;
         #[allow(clippy::allow_attributes, unreachable_code, reason = "macro-generated")]
         if $crate::Logger::is_enabled(logger, descriptor) {
-            let mut args = $crate::ArgsSlot(Some(
+            let mut args = $crate::LogArgsSlot(Some(
                 $crate::locate_and_parse_values!( $($($args)*)? )
             ));
             $crate::Logger::log(
@@ -212,7 +212,7 @@ macro_rules! __log_fatal_impl {
         let logger = &*$logger;
         #[allow(clippy::allow_attributes, unreachable_code, reason = "macro-generated")]
         if $crate::Logger::is_enabled(logger, DESCRIPTOR) {
-            let mut args = $crate::ArgsSlot(Some(
+            let mut args = $crate::LogArgsSlot(Some(
                 $crate::locate_and_parse_values!( $($($args)*)? )
             ));
             $crate::Logger::log(

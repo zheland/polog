@@ -1,5 +1,5 @@
 use polog::{
-    Arg, ArgsSlot, Descriptor, Handler, Level, Logger, SpanIdGenerator, log_descriptor_ref,
+    Arg, Descriptor, Handler, Level, LogArgsSlot, Logger, SpanIdGenerator, log_descriptor_ref,
 };
 
 #[inline]
@@ -30,14 +30,14 @@ where
     let _: bool = handler.is_enabled(INFO_DESC);
     handler.log(
         INFO_DESC,
-        &mut ArgsSlot(Some((Arg(123), Arg(456)))),
+        &mut LogArgsSlot(Some((Arg(123), Arg(456)))),
         None,
         (),
     );
 
     handler.enter_span(
         INFO_DESC,
-        &mut ArgsSlot(Some((Arg(123), Arg(456)))),
+        &mut LogArgsSlot(Some((Arg(123), Arg(456)))),
         None,
         span_id1,
         (),

@@ -1,6 +1,6 @@
 use core::fmt::Debug;
 
-use polog::{BaseHandler, ContextArgs, Descriptor, DynLogArgs, Handler, LevelFilter, SpanId};
+use polog::{BaseHandler, ContextArgs, Descriptor, Handler, LevelFilter, LogArgs, SpanId};
 
 use crate::{BaseExternalHandler, ExternalArgs, ExternalDescriptor, ExternalHandler};
 
@@ -157,7 +157,7 @@ where
     fn log(
         &self,
         descriptor: &'static Descriptor,
-        args: &mut (dyn '_ + DynLogArgs<'_>),
+        args: &mut (dyn '_ + LogArgs<'_>),
         span_id: Option<SpanId>,
         context: Context,
     ) {
@@ -169,7 +169,7 @@ where
     fn enter_span(
         &self,
         descriptor: &'static Descriptor,
-        args: &mut (dyn '_ + DynLogArgs<'_>),
+        args: &mut (dyn '_ + LogArgs<'_>),
         parent_span_id: Option<SpanId>,
         span_id: SpanId,
         context: Context,
@@ -590,7 +590,7 @@ mod tests {
         use alloc::sync::Arc;
         use core::sync::atomic::{self, AtomicUsize};
 
-        use polog::{ArgsSlot, Handler, SpanIdGenerator};
+        use polog::{Handler, LogArgsSlot, SpanIdGenerator};
 
         const TRACE_DESC: &Descriptor = log_descriptor_ref!(Level::Trace, "Message");
 
@@ -606,11 +606,11 @@ mod tests {
 
         let _ = handler.is_enabled(TRACE_DESC);
 
-        Handler::<()>::log(&handler, TRACE_DESC, &mut ArgsSlot(Some(())), None, ());
+        Handler::<()>::log(&handler, TRACE_DESC, &mut LogArgsSlot(Some(())), None, ());
         Handler::<()>::enter_span(
             &handler,
             TRACE_DESC,
-            &mut ArgsSlot(Some(())),
+            &mut LogArgsSlot(Some(())),
             None,
             span_id,
             (),
@@ -633,7 +633,7 @@ mod tests {
         Handler::<()>::enter_span(
             &handler,
             TRACE_DESC,
-            &mut ArgsSlot(Some(())),
+            &mut LogArgsSlot(Some(())),
             None,
             span_id,
             (),
