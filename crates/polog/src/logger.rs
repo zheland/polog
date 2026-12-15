@@ -224,6 +224,7 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
     where
         Args: DynLogArgs<'b>,
     {
+        #[cfg(feature = "alloc")]
         self.shared.handler.log(descriptor, args, self.span.id, ());
     }
 
