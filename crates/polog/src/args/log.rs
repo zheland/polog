@@ -9,17 +9,16 @@ use crate::{Args, DynArgs, DynDisplayableArgs, IntoSendable, private};
 /// synchronous formatting and conversion to an owned, sendable form.
 ///
 /// This trait is automatically implemented for any type that is:
-/// - Statically displayable via [`DynDisplayableMixedArgs<'a>`] where each
-///   [`Arg<T>`] leaf of `MixedArgs` implements `Display`.
-/// - Convertible to a sendable representation via [`IntoSendable`] where the
-///   resulting type is itself [`DynIntoSendableDisplayable<'static>`].
+/// - Statically displayable via [`DynDisplayableArgs<'a>`] where each
+///   [`Arg<T>`] leaf of [`Args`] implements `Display`.
+/// - Convertible to a sendable representation via [`TakeSharedLogArgs<'a>`].
 ///
 /// The `'a` lifetime is the lifetime of any values borrowed by the tuple.
 /// It bounds `Self` (`Self: 'a`) and determines the lifetime of the type-erased
-/// `&dyn Display` references produced by [`DynMixedArgs::nth_dyn`].
+/// `&dyn Display` references produced by [`DynArgs::nth_dyn`].
 ///
 /// [`Arg<T>`]: crate::Arg
-/// [`DynMixedArgs::nth_dyn`]: crate::DynMixedArgs::nth_dyn
+/// [`DynArgs::nth_dyn`]: crate::DynArgs::nth_dyn
 pub trait LogArgs<'a>: 'a + DynDisplayableArgs<'a> + TakeSharedLogArgs<'a> {}
 impl<'a, T> LogArgs<'a> for T where T: 'a + ?Sized + DynDisplayableArgs<'a> + TakeSharedLogArgs<'a> {}
 
@@ -31,7 +30,7 @@ impl<'a, T> LogArgs<'a> for T where T: 'a + ?Sized + DynDisplayableArgs<'a> + Ta
 ///
 /// ```
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let logger = AcceptAll;
+/// # let logger = polog::Logger::new(AcceptAll);
 /// const DESCRIPTOR_REF: &polog::Descriptor =
 ///     polog::log_descriptor_ref!(polog::Level::Debug, "Raw args"; arg1, arg2);
 /// let args = (polog::Arg(123), polog::Arg(234));
@@ -54,6 +53,7 @@ impl<'a, T> LogArgs<'a> for T where T: 'a + ?Sized + DynDisplayableArgs<'a> + Ta
 ///
 /// [`Args`]: crate::Args
 /// [`IntoSendable`]: crate::IntoSendable
+/// [`Handler::log`]: crate::Handler::log
 pub trait RawLogArgs<'a>:
     'a + DynDisplayableArgs<'a> + IntoSendable<Sendable: DynDisplayableArgs<'static>>
 {
@@ -69,7 +69,7 @@ impl<'a, T> RawLogArgs<'a> for T where
 ///
 /// The handler either formats the arguments in place (the slot stays
 /// populated) or takes them into a sendable, type-erased form via
-/// [`TakeSendable`] (the slot becomes empty).
+/// [`TakeSharedLogArgs`] (the slot becomes empty).
 /// Argument traits forward to the wrapped tuple.
 /// An empty slot exposes zero arguments.
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default, Debug)]
@@ -78,15 +78,17 @@ pub struct LogArgsSlot<T>(pub Option<T>);
 /// An `Option`-like slot holding log and span arguments that have already been
 /// converted to a `'static + Send + Sync` form.
 ///
-/// Produced by [`TakeSendable::take_sendable`] from an [`LogArgsSlot`], and
-/// passed through handler chains without re-conversion.
-/// Taking from a `SharedArgsSlot` is a no-op aside from moving the `Arc` out,
-/// so fanout and offload share one allocation across `N` branches.
+/// Produced by [`TakeSharedLogArgs::take_shared_log_args`] from an
+/// [`LogArgsSlot`], and passed through handler chains without re-conversion.
+/// Taking from a `SharedLogArgsSlot` is a no-op aside from moving the `Arc`
+/// out, /// so fanout and offload share one allocation across `N` branches.
 /// Argument traits forward to the wrapped tuple.
 /// An empty slot exposes zero arguments.
 ///
-/// Unlike [`LogArgsSlot`], `SharedArgsSlot` is not `Copy` (it holds an `Arc`),
-/// but cloning it only bumps a refcount.
+/// Unlike [`LogArgsSlot`], `SharedLogArgsSlot` is not `Copy` (it holds an
+/// `Arc`), but cloning it only bumps a refcount.
+#[cfg(feature = "alloc")]
+#[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
 #[derive(Clone, Default)]
 pub struct SharedLogArgsSlot(pub Option<SharedLogArgs>);
 
@@ -99,6 +101,8 @@ pub struct SharedLogArgsSlot(pub Option<SharedLogArgs>);
 /// at once.
 /// Fanout clones one `Arc` per branch.
 /// An offloader holds one reference per in-flight event.
+#[cfg(feature = "alloc")]
+#[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
 pub type SharedLogArgs = Arc<dyn 'static + Send + Sync + DynDisplayableArgs<'static>>;
 
 /// Object-safe conversion of a borrowed argument tuple into a
@@ -108,16 +112,21 @@ pub type SharedLogArgs = Arc<dyn 'static + Send + Sync + DynDisplayableArgs<'sta
 /// Implemented by both slot kinds:
 /// - [`LogArgsSlot`] converts the tuple via [`IntoSendable`], consuming it and
 ///   leaving the slot empty.
-/// - [`SharedArgsSlot`] is already in the converted form; taking from it is a
-///   no-op aside from moving the `Arc` out.
+/// - [`SharedLogArgsSlot`] is already in the converted form. Taking from it is
+///   a no-op aside from moving the `Arc` out.
 ///
 /// Handlers that format the arguments in place never call this method.
+///
+/// [`TakeSharedLogArgs`]: Self
+/// [`SharedLogArgsSlot`]: crate::SharedLogArgsSlot
+/// [`LogArgsSlot`]: crate::LogArgsSlot
 pub trait TakeSharedLogArgs<'a>: private::Sealed {
     /// Takes the tuple into an `Arc`-shared sendable form.
     ///
     /// Fanout middleware clones the returned `Arc` per branch.
     /// An offloader sends it as-is to the worker.
     #[cfg(feature = "alloc")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
     #[must_use]
     fn take_shared_log_args(&mut self) -> SharedLogArgsSlot;
 
@@ -126,6 +135,7 @@ pub trait TakeSharedLogArgs<'a>: private::Sealed {
     /// Returns `None` if the arguments are not yet in the shared form.
     /// Returns `Some(args)` if the arguments are already in the shared form.
     #[cfg(feature = "alloc")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
     #[must_use]
     fn try_as_shared_log_args(&self) -> &SharedLogArgsSlot;
 }
@@ -167,6 +177,7 @@ where
     }
 }
 
+#[cfg(feature = "alloc")]
 impl Args for SharedLogArgsSlot {
     #[inline]
     fn num_args(&self) -> usize {
@@ -211,6 +222,7 @@ where
     }
 }
 
+#[cfg(feature = "alloc")]
 impl<'a> DynArgs<dyn 'a + Display> for SharedLogArgsSlot {
     #[inline]
     fn nth_dyn(&self, index: usize) -> Option<&(dyn 'a + Display)> {
@@ -236,6 +248,7 @@ where
     }
 }
 
+#[cfg(feature = "alloc")]
 impl DynDisplayableArgs<'_> for SharedLogArgsSlot {
     #[inline]
     fn dyn_display_fmt_nth(
@@ -271,6 +284,7 @@ where
     }
 }
 
+#[cfg(feature = "alloc")]
 impl TakeSharedLogArgs<'_> for SharedLogArgsSlot {
     #[cfg(feature = "alloc")]
     #[inline]
@@ -286,8 +300,11 @@ impl TakeSharedLogArgs<'_> for SharedLogArgsSlot {
 }
 
 impl<T> private::Sealed for LogArgsSlot<T> {}
+
+#[cfg(feature = "alloc")]
 impl private::Sealed for SharedLogArgsSlot {}
 
+#[cfg(feature = "alloc")]
 impl fmt::Debug for SharedLogArgsSlot {
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -296,7 +313,7 @@ impl fmt::Debug for SharedLogArgsSlot {
         impl fmt::Debug for Fmt<'_> {
             #[inline]
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                let mut f = f.debug_struct("SharedArgs");
+                let mut f = f.debug_struct("SharedLogArgsSlot");
                 let &mut _ = f.field("num_args", &self.0.num_args());
                 f.finish_non_exhaustive()
             }

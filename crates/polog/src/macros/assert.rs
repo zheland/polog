@@ -16,12 +16,12 @@
 /// # Examples
 ///
 /// ```rust
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// polog::fatal_assert!(1 < 2, &logger);
 /// ```
 ///
 /// ```rust,should_panic
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// polog::fatal_assert!(1 > 2, &logger);
 /// ```
 ///
@@ -51,7 +51,7 @@ macro_rules! fatal_assert {
 /// # Examples
 ///
 /// ```rust
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// polog::bug_assert!(1 < 2, &logger);
 /// ```
 ///
@@ -82,12 +82,12 @@ macro_rules! bug_assert {
 /// # Examples
 ///
 /// ```rust
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// polog::fatal_assert_eq!(1 + 2, 3, &logger);
 /// ```
 ///
 /// ```rust,should_panic
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// polog::fatal_assert_eq!(1 + 2, 4, &logger);
 /// ```
 ///
@@ -118,7 +118,7 @@ macro_rules! fatal_assert_eq {
 /// # Examples
 ///
 /// ```rust
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// polog::bug_assert_eq!(1 + 2, 3, &logger);
 /// ```
 ///
@@ -150,12 +150,12 @@ macro_rules! bug_assert_eq {
 /// # Examples
 ///
 /// ```rust
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// polog::fatal_assert_ne!(1 + 2, 4, &logger);
 /// ```
 ///
 /// ```rust,should_panic
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// polog::fatal_assert_ne!(1 + 2, 3, &logger);
 /// ```
 ///
@@ -187,7 +187,7 @@ macro_rules! fatal_assert_ne {
 /// # Examples
 ///
 /// ```rust
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// polog::bug_assert_ne!(1 + 2, 4, &logger);
 /// ```
 ///

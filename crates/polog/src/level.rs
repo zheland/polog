@@ -6,7 +6,7 @@ use core::str::FromStr;
 /// Severity level for a log entry.
 ///
 /// Severity is ordered from most severe (`Fatal`) to least severe (`Trace`).
-/// The derived `Ord` is intentionally reversed:
+/// The derived `Ord` orders by severity rather than verbosity:
 /// `Fatal < Bug < Error < Warn < Info < Debug < Trace`, so `level <= filter`
 /// selects levels at or above the filter's severity.
 ///
@@ -57,12 +57,14 @@ pub enum Level {
     /// `soft_assert!` macro.
     ///
     /// Whether a `Bug` event triggers a panic is controlled by the
-    /// `Logger::panic_on_bug` returned value.
+    /// [`BaseHandler::should_panic_on_bug`] returned value.
     /// When panicking is disabled, the event is still logged at full fidelity,
     /// so you never silently lose the diagnostic information.
     ///
     /// **May panic, depending on configuration.**
     /// Use `Bug` for "soft" assertions that you want to optionally escalate.
+    ///
+    /// [`BaseHandler::should_panic_on_bug`]: crate::BaseHandler::should_panic_on_bug
     Bug = 2,
 
     /// A serious, but non-fatal error.

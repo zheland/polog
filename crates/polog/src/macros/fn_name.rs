@@ -1,7 +1,8 @@
 #[doc(hidden)]
 /// Strips module path from a function name.
 ///
-/// This is an auxiliary function and is used in [`func_name!`] macro.
+/// This is an auxiliary function used by the [`uninstantiated_fn_name!`] and
+/// [`instantiated_fn_name!`] macros.
 ///
 /// # Examples
 ///
@@ -18,7 +19,8 @@
 /// func();
 /// ```
 ///
-/// [`func_name!`]: macro@crate::func_name
+/// [`uninstantiated_fn_name!`]: macro@crate::uninstantiated_fn_name
+/// [`instantiated_fn_name!`]: macro@crate::instantiated_fn_name
 #[inline]
 #[must_use]
 pub fn build_fn_name<T>(module_path: &'static str, _: &T) -> &'static str

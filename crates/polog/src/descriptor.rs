@@ -65,20 +65,19 @@ pub struct Descriptor {
 /// Distinguishes a log event from a span at the descriptor level.
 /// Backends that process both kinds through the same handler can branch on this
 /// value when formatting or when deciding whether to track a span lifecycle.
-
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 pub enum DescriptorKind {
     /// A log event produced by [`log!`] or a level-specific logging macro such
-    /// as [`info!`](crate::info!).
+    /// as [`info!`].
     ///
     /// [`log!`]: crate::log!
+    /// [`info!`]: crate::info!
     Log,
 
-    /// A span produced by [`span!`], [`owning_span!`], or
-    /// [`deferred_span!`](crate::deferred_span!).
+    /// A span produced by [`span!`] or a level-specific span macro such
+    /// as [`info_span!`].
     ///
     /// [`span!`]: crate::span!
-    ///
-    /// [`owning_span!`]: crate::owning_span!
+    /// [`info_span!`]: crate::info_span!
     Span,
 }

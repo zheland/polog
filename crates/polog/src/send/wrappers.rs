@@ -308,7 +308,6 @@ mod alloc_impls {
 
 #[cfg(test)]
 mod tests {
-
     use alloc::format;
     use core::fmt;
 

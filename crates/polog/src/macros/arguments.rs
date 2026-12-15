@@ -282,6 +282,9 @@ macro_rules! __handle_malformed_args {
     ($_k:tt[$_s:ident] $_f:tt $_e:tt $_a:tt[: a $($_r:tt)*] $_p:tt) => {
         ::core::compile_error!("Only one send modifier is allowed");
     };
+    ($_k:tt[$_s:ident] $_f:tt $_e:tt $_a:tt[: c $($_r:tt)*] $_p:tt) => {
+        ::core::compile_error!("Only one send modifier is allowed");
+    };
     ($_k:tt[$_s:ident] $_f:tt $_e:tt $_a:tt[: t $($_r:tt)*] $_p:tt) => {
         ::core::compile_error!("Only one send modifier is allowed");
     };
@@ -290,6 +293,9 @@ macro_rules! __handle_malformed_args {
     };
 
     ($_k:tt $_s:tt[$_f:ident] $_e:tt $_a:tt[: a $($_r:tt)*] $_p:tt) => {
+        ::core::compile_error!("Send modifier must precede format modifier");
+    };
+    ($_k:tt $_s:tt[$_f:ident] $_e:tt $_a:tt[: c $($_r:tt)*] $_p:tt) => {
         ::core::compile_error!("Send modifier must precede format modifier");
     };
     ($_k:tt $_s:tt[$_f:ident] $_e:tt $_a:tt[: t $($_r:tt)*] $_p:tt) => {

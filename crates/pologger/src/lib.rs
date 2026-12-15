@@ -493,7 +493,7 @@
 //! IDs:
 //!
 //! ```rust
-//! # let logger = polog::Discard;
+//! # let logger = polog::Logger::new(polog::Discard);
 //! # let request_id = 123;
 //! # let user_id = 234;
 //! let logger = polog::info_span!(&logger, "request"; request_id, user_id);

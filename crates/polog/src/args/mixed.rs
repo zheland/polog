@@ -12,8 +12,9 @@ use crate::{Arg, DynArg};
 ///
 /// Implementors are [`Arg<T>`] leaf values and nested tuples of them (including
 /// `()`).
-/// All methods are designed to be monomorphised away when the tuple structure
-/// is statically known.
+/// When the tuple type is statically known (for example when a handler is
+/// bound on `Handler<Context>` directly rather than the erased `Logger<()>`),
+/// the optimizer can inline these methods
 ///
 /// The trait is implemented for nested tuples up to 12 elements and for
 /// [`Arg<T>`] leaf values.
@@ -33,7 +34,6 @@ pub trait Args {
     /// Returns static type metadata (type name, size, alignment, and
     /// [`TypeId`]) for the leaf at absolute position `index`.
     /// Unlike [`Args::nth_arg_type_metadata`], this also includes the
-    ///
     /// [`TypeId`], which allows later downcasting.
     ///
     /// Returns `None` when `index` is out of bounds.
@@ -83,7 +83,7 @@ pub trait ArgsBuilder: Args {
     fn with_arg<T>(self, arg: T) -> Self::WithArg<T>;
 }
 
-/// Access the `n`-th leaf of a heterogeneous tuple as `&T` or `&mut T`
+/// Access the `n`-th leaf of a heterogeneous tuple as `&T`
 /// (typically a trait object such as `&dyn Display`).
 ///
 /// Where [`Args`] works with concrete types, `DynArgs<T>` erases to
@@ -164,12 +164,11 @@ pub trait DynDebuggableArgs<'a>: DynArgs<dyn 'a + fmt::Debug> {
     ) -> Option<Result<(), fmt::Error>>;
 }
 
-/// Monomorphised formatting of the `n`-th leaf via [`Debug`].
+/// Statically dispatched formatting of the `n`-th leaf via [`Debug`].
 ///
-/// This is the synchronous, statically dispatched counterpart of
-/// [`DynDebuggableArgs`].
-/// No trait object is created.
-/// The compiler inlines the concrete [`Debug`] implementation for the leaf at
+/// This is the synchronous counterpart of [`DynDebuggableArgs`].
+/// When the tuple type is concrete, no trait object is created and the
+/// compiler can inline the concrete [`Debug`] implementation for the leaf at
 /// the known index.
 pub trait DebuggableArgs<'a>: DynDebuggableArgs<'a> {
     /// Formats the `index`-th leaf into `writer` via [`Debug`].
@@ -188,7 +187,7 @@ pub trait DebuggableArgs<'a>: DynDebuggableArgs<'a> {
 /// Builder for [`DebuggableArgs`] tuples.
 ///
 /// Appends values that implement [`Debug`] and keeps both the type-erased and
-/// monomorphised formatting paths available.
+/// statically dispatched formatting paths available.
 pub trait DebuggableArgsBuilder<'a>:
     DynArgsBuilder<dyn 'a + fmt::Debug> + DebuggableArgs<'a>
 {

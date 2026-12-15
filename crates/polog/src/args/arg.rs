@@ -9,8 +9,8 @@ use core::fmt;
 /// makes the boundary between a leaf value and a nested sub-tuple explicit.
 ///
 /// `Arg<T>` implements the relevant argument traits (for example
-/// [`MixedArgsBuilder`], [`DynMixedArgsBuilder`], and
-/// [`DebuggableMixedArgsBuilder`]) so that a nested tuple like `(Arg(A),
+/// [`ArgsBuilder`], [`DynArgsBuilder`], and
+/// [`DebuggableArgsBuilder`]) so that a nested tuple like `(Arg(A),
 /// (Arg(B), ((),), Arg(C)))` behaves as a flat list of three arguments.
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default)]
 #[repr(transparent)]

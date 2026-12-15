@@ -15,9 +15,9 @@
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let logger = AcceptAll; // Enables args construction.
+/// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # {
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// # }
 /// let result = polog::some_or_log!(Some::<u32>(123), &logger, polog::Level::Error);
 /// assert_eq!(result, Some(123));
@@ -25,9 +25,9 @@
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let logger = AcceptAll; // Enables args construction.
+/// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # {
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// # }
 /// let result = polog::some_or_log!(None::<u32>, &logger, polog::Level::Error);
 /// assert_eq!(result, None);
@@ -36,23 +36,23 @@
 /// # Panics
 ///
 /// The macro expands to the conditional [`log!`], which calls
-/// [`LoggerExt::panic_if_critical`] after emitting the event.
+/// [`Logger::panic_if_critical`] after emitting the event.
 /// Consequently:
 /// - If `$level` is [`Level::Fatal`], the macro panics after logging.
 /// - If `$level` is [`Level::Bug`] and the backend's
 ///   [`BaseHandler::should_panic_on_bug`] returns `true`, the macro panics
 ///   after logging.
 ///
-/// The level-specific variants ([`ok_or_error!`], [`ok_or_warn!`], and so on)
+/// The level-specific variants ([`some_or_error!`], [`some_or_warn!`], and so on)
 /// fix `$level` to a non-panic level and never panic.
 ///
 /// [`log!`]: crate::log!
-/// [`ok_or_error!`]: crate::ok_or_error
-/// [`ok_or_warn!`]: crate::ok_or_warn
+/// [`some_or_error!`]: crate::some_or_error
+/// [`some_or_warn!`]: crate::some_or_warn
 /// [`Level::Fatal`]: crate::Level::Fatal
 /// [`Level::Bug`]: crate::Level::Bug
 /// [`BaseHandler::should_panic_on_bug`]: crate::BaseHandler::should_panic_on_bug
-/// [`LoggerExt::panic_if_critical`]: crate::LoggerExt::panic_if_critical
+/// [`Logger::panic_if_critical`]: crate::Logger::panic_if_critical
 #[macro_export]
 macro_rules! some_or_log {
     (
@@ -109,27 +109,27 @@ macro_rules! some_or_log {
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let logger = AcceptAll; // Enables args construction.
+/// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # {
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// # }
 /// polog::none_or_log!(None::<u32>, &logger, polog::Level::Error);
 /// ```
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let logger = AcceptAll; // Enables args construction.
+/// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # {
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// # }
 /// polog::none_or_log!(Some::<u32>(123), &logger, polog::Level::Error);
 /// ```
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let logger = AcceptAll; // Enables args construction.
+/// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # {
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// # }
 /// let owned = String::from("abc");
 /// let temp = owned.as_str();
@@ -147,10 +147,10 @@ macro_rules! some_or_log {
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let logger = AcceptAll; // Enables args construction.
+/// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # do_smth(Some("abc"), "some path", &logger);
 ///
-/// fn do_smth(smth: Option<&str>, path: &str, logger: &mut impl polog::Logger) {
+/// fn do_smth(smth: Option<&str>, path: &str, logger: &polog::Logger) {
 ///     let _value = polog::none_or_log!(
 ///         smth, logger, polog::Level::Error,
 ///         "Unexpected Some in something";
@@ -165,23 +165,23 @@ macro_rules! some_or_log {
 /// # Panics
 ///
 /// The macro expands to the conditional [`log!`], which calls
-/// [`LoggerExt::panic_if_critical`] after emitting the event.
+/// [`Logger::panic_if_critical`] after emitting the event.
 /// Consequently:
 /// - If `$level` is [`Level::Fatal`], the macro panics after logging.
 /// - If `$level` is [`Level::Bug`] and the backend's
 ///   [`BaseHandler::should_panic_on_bug`] returns `true`, the macro panics
 ///   after logging.
 ///
-/// The level-specific variants ([`ok_or_error!`], [`ok_or_warn!`], and so on)
+/// The level-specific variants ([`none_or_error!`], [`none_or_warn!`], and so on)
 /// fix `$level` to a non-panic level and never panic.
 ///
 /// [`log!`]: crate::log!
-/// [`ok_or_error!`]: crate::ok_or_error
-/// [`ok_or_warn!`]: crate::ok_or_warn
+/// [`none_or_error!`]: crate::none_or_error
+/// [`none_or_warn!`]: crate::none_or_warn
 /// [`Level::Fatal`]: crate::Level::Fatal
 /// [`Level::Bug`]: crate::Level::Bug
 /// [`BaseHandler::should_panic_on_bug`]: crate::BaseHandler::should_panic_on_bug
-/// [`LoggerExt::panic_if_critical`]: crate::LoggerExt::panic_if_critical
+/// [`Logger::panic_if_critical`]: crate::Logger::panic_if_critical
 #[macro_export]
 macro_rules! none_or_log {
     (
@@ -260,9 +260,9 @@ macro_rules! none_or_log {
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let logger = AcceptAll; // Enables args construction.
+/// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # {
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// # }
 /// let result = polog::ok_or_log!(Ok::<u32, ()>(123), &logger, polog::Level::Error);
 /// assert_eq!(result, Some(123));
@@ -270,9 +270,9 @@ macro_rules! none_or_log {
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let logger = AcceptAll; // Enables args construction.
+/// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # {
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// # }
 /// let result = polog::ok_or_log!(Err::<(), u32>(123), &logger, polog::Level::Error);
 /// assert_eq!(result, None);
@@ -280,9 +280,9 @@ macro_rules! none_or_log {
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let logger = AcceptAll; // Enables args construction.
+/// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # {
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// # }
 /// let owned = String::from("abc");
 /// let temp = owned.as_str();
@@ -301,7 +301,7 @@ macro_rules! none_or_log {
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let logger = AcceptAll; // Enables args construction.
+/// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # do_smth(Err("abc"), "some path", &logger);
 ///
 /// fn do_smth(smth: Result<u32, &str>, path: &str, logger: &mut impl polog::Logger) {
@@ -319,7 +319,7 @@ macro_rules! none_or_log {
 /// # Panics
 ///
 /// The macro expands to the conditional [`log!`], which calls
-/// [`LoggerExt::panic_if_critical`] after emitting the event.
+/// [`Logger::panic_if_critical`] after emitting the event.
 /// Consequently:
 /// - If `$level` is [`Level::Fatal`], the macro panics after logging.
 /// - If `$level` is [`Level::Bug`] and the backend's
@@ -335,7 +335,7 @@ macro_rules! none_or_log {
 /// [`Level::Fatal`]: crate::Level::Fatal
 /// [`Level::Bug`]: crate::Level::Bug
 /// [`BaseHandler::should_panic_on_bug`]: crate::BaseHandler::should_panic_on_bug
-/// [`LoggerExt::panic_if_critical`]: crate::LoggerExt::panic_if_critical
+/// [`Logger::panic_if_critical`]: crate::Logger::panic_if_critical
 #[macro_export]
 macro_rules! ok_or_log {
     (
@@ -419,9 +419,9 @@ macro_rules! ok_or_log {
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let logger = AcceptAll; // Enables args construction.
+/// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # {
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// # }
 /// let result = polog::err_or_log!(Err::<(), u32>(123), &logger, polog::Level::Error);
 /// assert_eq!(result, Some(123));
@@ -429,9 +429,9 @@ macro_rules! ok_or_log {
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let logger = AcceptAll; // Enables args construction.
+/// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # {
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// # }
 /// let result = polog::err_or_log!(Ok::<u32, ()>(123), &logger, polog::Level::Error);
 /// assert_eq!(result, None);
@@ -439,9 +439,9 @@ macro_rules! ok_or_log {
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let logger = AcceptAll; // Enables args construction.
+/// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # {
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// # }
 /// let owned = String::from("abc");
 /// let temp = owned.as_str();
@@ -460,7 +460,7 @@ macro_rules! ok_or_log {
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let logger = AcceptAll; // Enables args construction.
+/// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # do_smth(Ok("abc"), "some path", &logger);
 ///
 /// fn do_smth(smth: Result<&str, u32>, path: &str, logger: &mut impl polog::Logger) {
@@ -478,23 +478,23 @@ macro_rules! ok_or_log {
 /// # Panics
 ///
 /// The macro expands to the conditional [`log!`], which calls
-/// [`LoggerExt::panic_if_critical`] after emitting the event.
+/// [`Logger::panic_if_critical`] after emitting the event.
 /// Consequently:
 /// - If `$level` is [`Level::Fatal`], the macro panics after logging.
 /// - If `$level` is [`Level::Bug`] and the backend's
 ///   [`BaseHandler::should_panic_on_bug`] returns `true`, the macro panics
 ///   after logging.
 ///
-/// The level-specific variants ([`ok_or_error!`], [`ok_or_warn!`], and so on)
+/// The level-specific variants ([`err_or_error!`], [`err_or_warn!`], and so on)
 /// fix `$level` to a non-panic level and never panic.
 ///
 /// [`log!`]: crate::log!
-/// [`ok_or_error!`]: crate::ok_or_error
-/// [`ok_or_warn!`]: crate::ok_or_warn
+/// [`err_or_error!`]: crate::err_or_error
+/// [`err_or_warn!`]: crate::err_or_warn
 /// [`Level::Fatal`]: crate::Level::Fatal
 /// [`Level::Bug`]: crate::Level::Bug
 /// [`BaseHandler::should_panic_on_bug`]: crate::BaseHandler::should_panic_on_bug
-/// [`LoggerExt::panic_if_critical`]: crate::LoggerExt::panic_if_critical
+/// [`Logger::panic_if_critical`]: crate::Logger::panic_if_critical
 #[macro_export]
 macro_rules! err_or_log {
     (
@@ -591,9 +591,9 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let logger = AcceptAll; // Enables args construction.
+        /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
         /// # {
-        /// let logger = polog::Discard;
+        /// let logger = polog::Logger::new(polog::Discard);
         /// # }
         #[doc = concat!(
             "let result = polog::", ::core::stringify!($macro),
@@ -604,9 +604,9 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let logger = AcceptAll; // Enables args construction.
+        /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
         /// # {
-        /// let logger = polog::Discard;
+        /// let logger = polog::Logger::new(polog::Discard);
         /// # }
         #[doc = concat!(
             "let result = polog::", ::core::stringify!($macro),
@@ -667,9 +667,9 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let logger = AcceptAll; // Enables args construction.
+        /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
         /// # {
-        /// let logger = polog::Discard;
+        /// let logger = polog::Logger::new(polog::Discard);
         /// # }
         #[doc = concat!(
             "polog::", ::core::stringify!($macro),
@@ -679,9 +679,9 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let logger = AcceptAll; // Enables args construction.
+        /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
         /// # {
-        /// let logger = polog::Discard;
+        /// let logger = polog::Logger::new(polog::Discard);
         /// # }
         #[doc = concat!(
             "polog::", ::core::stringify!($macro),
@@ -691,9 +691,9 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let logger = AcceptAll; // Enables args construction.
+        /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
         /// # {
-        /// let logger = polog::Discard;
+        /// let logger = polog::Logger::new(polog::Discard);
         /// # }
         /// let owned = String::from("abc");
         /// let temp = owned.as_str();
@@ -714,10 +714,10 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let logger = AcceptAll; // Enables args construction.
+        /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
         /// # do_smth(Some("abc"), "some path", &logger);
         ///
-        /// fn do_smth(smth: Option<&str>, path: &str, logger: &mut impl polog::Logger) {
+        /// fn do_smth(smth: Option<&str>, path: &str, logger: &polog::Logger) {
         #[doc = concat!(
             "    let _value = polog::", ::core::stringify!($macro), "!("
         )]
@@ -769,7 +769,7 @@ macro_rules! define_level_macro {
         $d:tt, $macro:ident, $level:ident, $level_text:literal
     ) => {
         #[doc = concat!(
-            "Converts from `Result<T, E>` to `Option<E>` and logs `Ok` value if \
+            "Converts from `Result<T, E>` to `Option<E>` and logs `Err` value if \
              any at ",
             $level_text,
             " level."
@@ -784,9 +784,9 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let logger = AcceptAll; // Enables args construction.
+        /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
         /// # {
-        /// let logger = polog::Discard;
+        /// let logger = polog::Logger::new(polog::Discard);
         /// # }
         #[doc = concat!(
             "let result = polog::", ::core::stringify!($macro),
@@ -797,9 +797,9 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let logger = AcceptAll; // Enables args construction.
+        /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
         /// # {
-        /// let logger = polog::Discard;
+        /// let logger = polog::Logger::new(polog::Discard);
         /// # }
         #[doc = concat!(
             "let result = polog::", ::core::stringify!($macro),
@@ -810,9 +810,9 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let logger = AcceptAll; // Enables args construction.
+        /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
         /// # {
-        /// let logger = polog::Discard;
+        /// let logger = polog::Logger::new(polog::Discard);
         /// # }
         /// let owned = String::from("abc");
         /// let temp = owned.as_str();
@@ -834,7 +834,7 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let logger = AcceptAll; // Enables args construction.
+        /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
         /// # do_smth(Err("abc"), "some path", &logger);
         ///
         /// fn do_smth(smth: Result<u32, &str>, path: &str, logger: &mut impl polog::Logger) {
@@ -904,9 +904,9 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let logger = AcceptAll; // Enables args construction.
+        /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
         /// # {
-        /// let logger = polog::Discard;
+        /// let logger = polog::Logger::new(polog::Discard);
         /// # }
         #[doc = concat!(
             "let result = polog::", ::core::stringify!($macro),
@@ -917,9 +917,9 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let logger = AcceptAll; // Enables args construction.
+        /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
         /// # {
-        /// let logger = polog::Discard;
+        /// let logger = polog::Logger::new(polog::Discard);
         /// # }
         #[doc = concat!(
             "let result = polog::", ::core::stringify!($macro),
@@ -930,9 +930,9 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let logger = AcceptAll; // Enables args construction.
+        /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
         /// # {
-        /// let logger = polog::Discard;
+        /// let logger = polog::Logger::new(polog::Discard);
         /// # }
         /// let owned = String::from("abc");
         /// let temp = owned.as_str();
@@ -954,7 +954,7 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let logger = AcceptAll; // Enables args construction.
+        /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
         /// # do_smth(Ok("abc"), "some path", &logger);
         ///
         /// fn do_smth(smth: Result<&str, u32>, path: &str, logger: &mut impl polog::Logger) {

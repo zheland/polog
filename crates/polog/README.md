@@ -129,7 +129,7 @@ async fn do_smth(logger: &polog::Logger) {
         }
     });
 
-    let span = polog::deferred_info_span!(&logger, "Task 2"; ? param1, param2);
+    let span = polog::info_span!(&logger, "Task 2"; ? param1, param2);
     let future2 = tokio::task::spawn({
         // `PollInstrumented` wraps the future so its polls are traced through
         // `enter_poll_span`, `pending_poll_span`, and `ready_poll_span` events.
@@ -140,10 +140,10 @@ async fn do_smth(logger: &polog::Logger) {
             .poll_instrument(span)
     });
 
-    // `owning_span!` returns an `OwningSpan` that can be stored.
+    // `Logger` returned by `span!` can be stored.
     // Dropping it emits `exit_span`.
     // Useful for RAII-style lifetime detection.
-    let _guard = polog::owning_debug_span!(&logger, "Guard");
+    let _guard = polog::debug_span!(&logger, "Guard");
 
     future1.await.unwrap();
     future2.await.unwrap();
@@ -281,17 +281,18 @@ Primary traits:
 
 Primary structs:
 - [`Logger`]: The frontend for emitting events and managing spans. Generic
-  over `H: Handler<()>` with an erased default
+  over `H: ?Sized + Handler<()>` with an erased default
   (`dyn 'static + Send + Sync + Handler<()>`).
 - [`Descriptor`]: Metadata describing a span or event.
 - [`PollInstrumented`]: A future wrapper that emits per‑poll events on a
-  `Detached` span.
+  `Logger`.
 - [`LogArgsSlot`]: An `Option`-like slot holding a heterogeneous argument
   tuple (local, unconverted).
 - [`SharedLogArgsSlot`]: An `Option`-like slot holding arguments
   already converted to a `'static + Send + Sync` form.
 - [`SpanId`]: The unique span identifier managed by the logger handler.
 - [`SpanIdGenerator`]: A thread‑safe generator of [`SpanId`] values.
+- [`Discard`]: A no‑op [`Handler`] implementation that discards every event.
 
 Primary enums:
 - [`Level`]: Severity level for a log entry.
@@ -313,7 +314,12 @@ form
 $macro!( $logger $(, target: $target)? $(, $message)? $(; $($arg),* $(,)? )? )
 ```
 
-See the [API Cheat Sheet](#api-cheat-sheet) for the full list.
+See the [API Cheat Sheet](#api-cheat-sheet) for the full macros list.
+
+The generic macros also accept `descriptor: $expr` or
+`descriptor_ref: $expr` in place of `$level $(, target: $target)?` to
+supply an explicit [`Descriptor`] instead of generating one at the call
+site. This form is required for the `:r` value syntax.
 
 ### Dynamic log levels
 
@@ -463,7 +469,7 @@ thread.
 Example:
 
 ```rust
-fn foo_bar_baz(logger: &mut impl polog::Logger) {
+fn foo_bar_baz(logger: &polog::Logger) {
     let logger = polog::info_span!(logger; @fn, request_id, % method);
     // Log an entry with the message derived from the function name: "foo_bar_baz".
 }
@@ -612,6 +618,13 @@ There are three ways to derive a new `Logger` from an existing one:
 handler and `SpanIdGenerator`, so it can be moved across threads or stored
 in a struct.
 
+Parent‑child linkage is defined solely by `SpanId`.
+Because `Logger::span` returns an owning `Logger` value without borrowing
+the parent, the compiler does not enforce that a parent outlives its
+children: a child may be dropped before or after its parent.
+`exit_span` order is therefore unspecified.
+Backends must not assume LIFO nesting.
+
 ### Instrumented futures
 
 [`PollInstrumented<F, H>`] wraps a future and emits `enter_poll_span`,
@@ -633,8 +646,8 @@ let future = (|logger| async move {
 ### Type erasure
 
 A `Logger` can be erased from `Logger<ConcreteH>` to the default
-`Logger<dyn Handler<()>>` via [`Logger::into_erased`], which reuses the
-same `Arc` allocation.
+`Logger<dyn 'static + Send + Sync + Handler<()>>` via
+[`Logger::into_erased`], which reuses the same `Arc` allocation.
 [`Logger::new`] constructs an already‑erased logger in one step.
 
 ```rust
@@ -649,8 +662,6 @@ the `SpanIdGenerator`.
 
 Example with `polog`:
 ```rust
-use polog::LoggerExt;
-
 async fn example(logger: &polog::Logger) {
     let logger = polog::trace_span!(logger, "Example fn.");
     polog::info!(&logger, "Some info 1.");
@@ -676,8 +687,6 @@ async fn example(logger: &polog::Logger) {
     });
 
     let span = polog::trace_span!(&logger, "Instrumented Async Fn.");
-    // `poll_instrument` takes a `DeferredSpan` and materializes it as a
-    // `Detached` span with per-poll events on top.
     let future2 = tokio::task::spawn({
         use polog::PollInstrument;
         (|logger| async move { async_fn(&logger).await }).poll_instrument(span)
@@ -761,7 +770,7 @@ distinct lifetimes, ownership, and visibility:
 Statically generated at compile time per call site (for each macro
 expansion). Contains severity level, module path, optional target, message
 string, the parameter names, and the source location.
-Because it is `'static`, the whole `try_enable` filter path can run against
+Because it is `'static`, the whole `is_enabled` filter path can run against
 it before any per‑event data is constructed.
 
 ### Log args
@@ -827,21 +836,18 @@ pub struct SameThreadHandler;
 
 impl polog::BaseHandler for SameThreadHandler {
     #[inline]
-    fn is_enabled(&self, descriptor: &'static Descriptor, _: &Context) -> bool {
+    fn is_enabled(&self, descriptor: &'static Descriptor) -> bool {
         descriptor.level <= polog::Level::Info
     }
 
-    fn flush_blocking(&mut self) {}
-    fn flush_on_panic(&mut self) {}
+    fn flush_blocking(&self) {}
+    fn flush_on_panic(&self) {}
 }
 
-impl<Context> polog::DynHandler<Context> for SameThreadHandler
+impl<Context> polog::Handler<Context> for SameThreadHandler
 where
     Context: polog::ContextArgs,
 {
-
-
-impl SameThreadHandler {
     #[inline]
     fn log(
         &self,
@@ -879,22 +885,22 @@ impl SameThreadHandler {
     }
 
     #[inline]
-    fn exit_span(&mut self, _: &'static Descriptor, _: SpanId, _: SpanKind, _: Context) {
+    fn exit_span(&self, _: &'static Descriptor, _: SpanId, _: Context) {
         // ...
     }
 
     #[inline]
-    fn enter_poll_span(&mut self, _: &'static Descriptor, _: SpanId, _: Context) {
+    fn enter_poll_span(&self, _: &'static Descriptor, _: SpanId, _: Context) {
         // ...
     }
 
     #[inline]
-    fn pending_poll_span(&mut self, _: &'static Descriptor, _: SpanId, _: Context) {
+    fn pending_poll_span(&self, _: &'static Descriptor, _: SpanId, _: Context) {
         // ...
     }
 
     #[inline]
-    fn ready_poll_span(&mut self, _: &'static Descriptor, _: SpanId, _: Context) {
+    fn ready_poll_span(&self, _: &'static Descriptor, _: SpanId, _: Context) {
         // ...
     }
 }
@@ -922,15 +928,15 @@ pub struct OffThreadLogger(
 
 impl polog::BaseHandler for OffThreadLogger {
     #[inline]
-    fn is_enabled(&self, descriptor: &'static Descriptor, _: &Context) -> bool {
+    fn is_enabled(&self, descriptor: &'static Descriptor) -> bool {
         descriptor.level <= polog::Level::Info
     }
 
-    fn flush_blocking(&mut self) {}
-    fn flush_on_panic(&mut self) {}
+    fn flush_blocking(&self) {}
+    fn flush_on_panic(&self) {}
 }
 
-impl<Context> polog::DynHandler<Context> for OffThreadLogger
+impl<Context> polog::Handler<Context> for OffThreadLogger
 where
     Context: polog::ContextArgs,
 {
@@ -960,22 +966,22 @@ where
     }
 
     #[inline]
-    fn exit_span(&mut self, _: &'static Descriptor, _: SpanId, _: SpanKind, _: Context) {
+    fn exit_span(&self, _: &'static Descriptor, _: SpanId, _: Context) {
         // ...
     }
 
     #[inline]
-    fn enter_poll_span(&mut self, _: &'static Descriptor, _: SpanId, _: Context) {
+    fn enter_poll_span(&self, _: &'static Descriptor, _: SpanId, _: Context) {
         // ...
     }
 
     #[inline]
-    fn pending_poll_span(&mut self, _: &'static Descriptor, _: SpanId, _: Context) {
+    fn pending_poll_span(&self, _: &'static Descriptor, _: SpanId, _: Context) {
         // ...
     }
 
     #[inline]
-    fn ready_poll_span(&mut self, _: &'static Descriptor, _: SpanId, _: Context) {
+    fn ready_poll_span(&self, _: &'static Descriptor, _: SpanId, _: Context) {
         // ...
     }
 }
@@ -988,7 +994,7 @@ async fn off_thread_worker(
         Option<SpanId>,
     )>,
 ) {
-    while let Some((descriptor, args)) = events.recv().await {
+    while let Some((descriptor, args, _span_id)) = events.recv().await {
         let stdout = io::stdout();
         let mut stdout = stdout.lock();
         write!(
@@ -1012,8 +1018,7 @@ async fn off_thread_worker(
 The two interoperability directions are independent, and the workspace ships
 both.
 
-To receive log events from `log`, `slog`, or `tracing`, wrap the target
-backend in:
+To receive log events from `log`, `slog`, or `tracing`, wrap the logger in:
 - [`polog_util::bridges::log_0_4::LogBridge`],
 - [`polog_util::bridges::slog_2::SlogBridge`], or
 - [`polog_util::bridges::tracing_0_1::TracingBridge`].
@@ -1043,8 +1048,9 @@ logger. Related crates also include:
   other utility items.
 - [`pologger`] — A reference logger backend implementation.
 
-There are likely no other logger implementations, adapters for
-`log` / `tracing`, or integrations with OpenTelemetry / JSON / etc.
+Beyond the crates above, there are likely no other logger
+implementations, adapters for `log` / `tracing`, or integrations with
+OpenTelemetry / JSON / etc.
 
 If the crate gains community interest, I will happily invest more time on
 it. Contributions are very welcome!
@@ -1052,8 +1058,7 @@ it. Contributions are very welcome!
 ### Why choose `polog` over `log`?
 
 `log` is the mature, established facade with a large ecosystem.
-`polog` differs in three ways that matter in performance-sensitive code:
-
+`polog` differs in two ways that matter in performance-sensitive code:
 
 - **Spans.** `log` has no span concept. `polog` provides spans carried in
   `Logger` values, with per‑poll lifecycle events for instrumented futures.
@@ -1072,7 +1077,7 @@ The two facades are not mutually exclusive:
 
 `tracing` is the mature, ergonomic span API with a large ecosystem and
 automatic spans via `#[instrument]`.
-`polog` differs in three ways that matter in performance-sensitive code:
+`polog` differs in two ways that matter in performance-sensitive code:
 
 - **No thread-locals.** `tracing` keeps the current span in a thread-local
   and looks it up on every event. `polog` threads the logger explicitly, so
@@ -1098,14 +1103,13 @@ and a moderate ecosystem of drains.
 It shares `polog`'s philosophy of explicit context propagation: there is
 no thread‑local ambient logger, and the logger must be threaded through
 the call graph.
-`polog` differs in three ways that matter in performance‑sensitive code:
+`polog` differs in two ways that matter in performance‑sensitive code:
 
 - **Spans.** `slog` has no span lifecycle. Its closest analogue is
   `Logger::new()`, which merges the parent's `OwnedKVList` into a fresh list
   on every call: no enter/exit event, no parent `SpanId`, no per‑poll
-  signal. `polog` provides borrowing spans (zero‑allocation), owning spans
-  (shared `Arc` clone), and full lifecycle events with `SpanKind`
-  propagation and per‑poll lifecycle events for instrumented futures.
+  signal. `polog` provides spans carried in `Logger` values, with per‑poll
+  lifecycle events for instrumented futures.
 - **Deferred formatting.** `slog-async` stringifies values on the producing
   thread, because `Record` borrows its key‑values and cannot cross a thread
   boundary. `polog`'s `IntoSendable` converts arguments once per event and
@@ -1157,12 +1161,8 @@ That gives:
 - Filter composition is explicit: any handler can decide enablement, and
   there is no process‑wide filter to configure.
 
-A global logger would require a runtime‑selected `&dyn Handler` behind a
-`OnceLock` or similar, adding an indirection per event and making the
-handler selection opaque to LLVM.
-
-Also while convenient, this encourages a poor practice of using global
-logger in every single non‑binary crate.
+While convenient, the global logger encourages a poor practice of using 
+global logger in every single non‑binary crate.
 
 Global loggers are a form of singleton.
 Rust idioms favor explicit state propagation over implicit globals.
@@ -1225,7 +1225,7 @@ The trade is deliberate.
 No thread-local lookup per event, and the span context is visible from every
 function signature.
 Detaching across a thread or task boundary is an explicit
-`LoggerExt::detached`, not an inheritance from a thread-local that may or may
+`Logger::detached`, not an inheritance from a thread-local that may or may
 not be set.
 
 ### Why are there no dynamic span fields?
@@ -1316,16 +1316,17 @@ argument. Backends may use this value instead of an empty message.
 
 ### Why no `max_level_*` Cargo features?
 
-`polog` does not ship `max_level_*`-style features for three reasons.
+`polog` does not ship `max_level_*`-style features mostly for two reasons.
 
 First, they violate Cargo's additivity guideline: they remove code, and
 feature unification means the most permissive setting wins, so a single
 crate that enables `max_level_trace` defeats the application's filter for
 the whole dependency graph.
 
-Second, they impose a single global decision. `polog` supports
-per‑middleware filtering, so a library's recommended level can differ from
-the application's; `max_level_*` cannot express this.
+Second, they impose a single global decision.
+`polog` supports per‑middleware filtering, so a library's recommended level
+can differ from the application's.
+`max_level_*` cannot express this.
 
 ### Does it work with Tokio / async-std / smol / any async runtime?
 
@@ -1333,7 +1334,7 @@ Yes. `polog` is runtime‑agnostic:
 
 - The `Logger` parameter is ordinary `&mut L where L: polog::Logger`; no
   logging or span signature mentions a runtime type.
-- `Logger::detached_root` and `Logger::detached_root` produces a logger that
+- `Logger::detached` and `Logger::detached_root` produces a logger that
   can be sent into `tokio::spawn`, `async_std::task::spawn`, `smol::spawn`,
   or a hand‑rolled future. It is `Send` when the handler is `Send`.
 - `PollInstrumented` wraps any `F: Future` and polls it without assuming
@@ -1397,10 +1398,10 @@ Every trait that names `IntoSendable` gains a parameter:
 - `LogArgs<'a, A>` bounds the argument tuple.
 - `Handler<Context, A>` gains a parameter, because `log` and `enter_span`
   need `Args: LogArgs<'a, A>`.
-- `Logger<A>` and `LoggerExt<A>` gain a parameter, so every function that
-  accepts `&mut L where L: Logger` becomes allocator-generic.
+- `Logger<H, A>` gains a parameter, so every function that accepts a
+  `&Logger` becomes allocator‑generic.
 - Every middleware implementation must propagate `A` through its own trait
-  bounds, its `EnrichedContext`, and its forwarding methods.
+  bounds and forwarding methods.
 - Every `polog::info!` call must have `A` inferred through the entire chain.
 
 The propagation is unavoidable because the allocator cannot be quantified
@@ -1408,7 +1409,7 @@ away in the trait bound.
 What would be needed is something like:
 ```rust,compile_fail
 trait LogArgs<'a>:
-    IntoSendable<for<A: Allocator> Sendable<A>: DisplayableMixedArgs<'static>>
+    IntoSendable<for<A: Allocator> Sendable<A>: DynDisplayableArgs<'static>>
 {}
 ```
 
@@ -1517,7 +1518,7 @@ Its event and span macros emit a callsite registration, an interest-cache
 check, and a `Dispatch` call at every call site.
 Those expand to substantial code that release builds inline away but dev
 builds do not.
-`polog`'s macros are simpler — a static descriptor, a `try_enable` check, a
+`polog`'s macros are simpler — a static descriptor, a `is_enabled` check, a
 monomorphized handler call — so its dev and release compile times are closer
 to each other (+31% vs +23%) than `tracing`'s (+76% vs +28%).
 
@@ -1570,20 +1571,6 @@ generating the tables is `fixtures/codegen/bench.sh`.
 The numbers above are from a single run on a development machine.
 You can reproduce them locally before drawing conclusions.
 
-### What about combinatorial code bloat because of extreme monomorphization?
-
-Theoretically this can happen, however:
-- All log invocations with same‑type same‑ordered argument will produce
-  single set of monomorphized functions.
-- The binary crate developers may use off‑thread logger for optimal
-  performance that'll require dynamic dispatch and therefore will send
-  arguments with their types erased as `&dyn Args`.
-
-The fixtures/codegen benchmark measures this empirically.
-Even in a workload with very few distinct argument-type combinations,
-polog's release compile time is above log/slog and close to tracing's.
-Workloads with more variety will be higher.
-
 
 ## Documentation
 
@@ -1593,8 +1580,9 @@ Workloads with more variety will be higher.
 ## Feature flags
 
 - `alloc` (implied by `std`, enabled by default): enables `Arc`‑based
-  `Logger` and functional logging. Without `alloc`, `Logger` still compiles
-  but every log and span call is a no‑op.
+  `Logger` and functional logging. Without `alloc`, `Logger` still compiles,
+  but no handler can be attached. `Logger::default()` is the only
+  constructor. Most logging operations are no-op.
 - `std` (enabled by default): enables `alloc` feature and implementations
   for `std` types, like `OsStr`, `Path`, `PathBuf`, `Instant`, `HashMap`
   etc.
@@ -1649,11 +1637,8 @@ additional terms or conditions.
 [`SharedLogArgs`]: https://docs.rs/polog/latest/polog/type.SharedLogArgs.html
 [`ContextArgs`]: https://docs.rs/polog/latest/polog/trait.ContextArgs.html
 [`IntoSendable`]: https://docs.rs/polog/latest/polog/trait.IntoSendable.html
-[`DisplayableMixedArgs<'a>`]: https://docs.rs/polog/latest/polog/trait.DisplayableMixedArgs.html
 [`PollInstrument`]: https://docs.rs/polog/latest/polog/trait.PollInstrument.html
 [`PollInstrument::poll_instrument`]: https://docs.rs/polog/latest/polog/trait.PollInstrument.html#method.poll_instrument
-[`DetachedLogger`]: https://docs.rs/polog/latest/polog/struct.DetachedLogger.html
-[`DetachedLogger<H>`]: https://docs.rs/polog/latest/polog/struct.DetachedLogger.html
 [`Discard`]: https://docs.rs/polog/latest/polog/struct.Discard.html
 [`Descriptor`]: https://docs.rs/polog/latest/polog/struct.Descriptor.html
 [`SpanId`]: https://docs.rs/polog/latest/polog/struct.SpanId.html

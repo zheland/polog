@@ -12,18 +12,18 @@
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let logger = AcceptAll; // Enables args construction.
+/// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # {
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// # }
 /// polog::log!(&logger, polog::Level::Info, "Message on Info level");
 /// ```
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let logger = AcceptAll; // Enables args construction.
+/// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # {
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// # }
 /// let string = String::from("foo");
 /// let non_static_str_ref = string.as_str();
@@ -37,9 +37,9 @@
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let logger = AcceptAll; // Enables args construction.
+/// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # {
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// # }
 /// let is_error = true;
 /// let level = if is_error { polog::Level::Error } else { polog::Level::Warn };
@@ -48,9 +48,9 @@
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let logger = AcceptAll; // Enables args construction.
+/// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # {
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// # }
 /// const DESCRIPTOR_REF: &polog::Descriptor =
 ///     polog::log_descriptor_ref!(polog::Level::Debug, "Raw args"; arg1, arg2, arg3);
@@ -71,7 +71,7 @@
 /// # Syntax details
 ///
 /// Syntax parts include:
-/// - `$logger:expr`: An expression implementing [`Logger`] trait.
+/// - `$logger:expr`: A reference to an expression of type [`&Logger`].
 /// - `$(:dyn)?`: A optional modifier that enables use of non-constant log
 ///   level. Usage of non-constant log levels may result in less optimized code.
 /// - `$level:expr`: A log level expression of type [`Level`]. If `dyn` modifier
@@ -92,15 +92,15 @@
 /// - `$( $key = )?`: An optional explicit argument key,
 /// - `$key`: A key of the key-value pair. It is either `$key:ident`,
 ///   `$key:literal`, `($key:expr)`, or `@$key:ident`.
-/// - `$key:ident`: An identifier which stringified to `&'static str` key.
+/// - `$key:ident`: An identifier which is stringified to `&'static str` key.
 /// - `$key:literal`: A literal `&'static str` key.
 /// - `($key:expr)`: A const expression enclosed in parentheses that resolves to
 ///   `&'static str` key.
-/// - `@$key:ident`: An identifier which stringified to `&'static str` meta
+/// - `@$key:ident`: An identifier which is stringified to `&'static str` meta
 ///   argument key.
 /// - `$( $send_modifier )?`: An optional send modifier. It is either ` `
-///   (absent), `:a`, `:t`, or `:s`.
-/// - `$( $fmt_modifier )?`: An optional send modifier. It is either ` `
+///   (absent), `:a`, `:c`, `:t`, or `:s`.
+/// - `$( $fmt_modifier )?`: An optional format modifier. It is either ` `
 ///   (absent), `%`, `?`, `#%`, or `#?`.
 /// - `$fmt_str:expr $(, $fmt_args )* $(,)?`: a list of arguments passed to
 ///   `format_args!` stdlib macro. Similar arguments used in stdlib macros like:
@@ -126,7 +126,7 @@
 ///   failed to recognize this.
 /// - `:c`: The value is a reference to a cloneable already sendable type. Wraps
 ///   the value reference into [`Cloneable`] and requires the value to implement
-///   `'static + Send + Sync + Clone`. Use this you have only non-static
+///   `'static + Send + Sync + Clone`. Use this when you have only a non-static
 ///   reference but the value implements `'static + Send + Sync + Clone`.
 /// - `:t`: The value is temporary and will be converted to a `'static + Send +
 ///   Sync` form using **pessimistic** trait-bound assumptions. Wraps the value
@@ -135,7 +135,7 @@
 ///   [`SendableWith`] to explicitly specify the conversion.
 /// - `:s`: The value will be stringified before sending if necessary. Wraps the
 ///   value into `Stringifiable`.
-/// - `:r(..args)` passes multiple log arguments as a single `MixedArgs` tuple.
+/// - `:r (..args)` passes multiple log arguments as a single [`Args`] tuple.
 ///   `:r` cannot be combined with send or format modifiers and can be used only
 ///   with a separately specified descriptor.
 ///
@@ -160,12 +160,14 @@
 /// The `keys: &[...]` clause overrides this derivation and sets
 /// [`Descriptor::param_names`] verbatim.
 ///
+/// [Args]: crate::Args
 /// [`Descriptor::param_names`]: crate::Descriptor::param_names
 /// [`Display`]: ::core::fmt::Display
 /// [`IntoSendable`]: crate::IntoSendable
 /// [`TemporaryIntoSendable`]: crate::TemporaryIntoSendable
 /// [`Level`]: crate::Level
 /// [`Logger`]: crate::Logger
+/// [`&Logger`]: crate::Logger
 /// [`Logger::is_enabled`]: crate::Logger::is_enabled
 /// [`AlreadySendable`]: crate::AlreadySendable
 /// [`Temporary`]: crate::Temporary

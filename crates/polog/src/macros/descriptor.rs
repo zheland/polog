@@ -14,7 +14,7 @@
 /// documentation.
 ///
 /// This macro is intended for defining static descriptors manually, for example
-/// when using [`log!`](crate::log!) with `:r(...)` raw arguments.
+/// when using [`log!`] with `:r(...)` raw arguments.
 ///
 /// # Examples
 ///
@@ -54,7 +54,7 @@ macro_rules! log_descriptor {
 /// documentation.
 ///
 /// This macro is intended for defining static descriptors manually, for example
-/// when using [`log!`](crate::log!) with `:r(...)` raw arguments.
+/// when using [`span!`] with `:r(...)` raw arguments.
 ///
 /// # Examples
 ///
@@ -243,12 +243,12 @@ macro_rules! __descriptor_impl {
 /// # Syntax
 ///
 /// Accepted forms include:
-/// - `log_descriptor!( $(:dyn)? $level:expr $(, target: $target:expr)? $(,
-///   $message:expr)? $(; $($arg),* $(,)? )? )`
-/// - `span_descriptor!( $level:expr $(, target: $target:expr)? $(,
-///   $message:expr)? $(, keys: $keys:expr $(,)? )? )`
-/// - `log_descriptor!( descriptor: $descriptor:expr $(,)? )`
-/// - `log_descriptor!( descriptor_ref: $descriptor_ref:expr $(,)? )`
+/// - `log_descriptor_ref!( $(:dyn)? $level:expr $(, target: $target:expr)?
+///   $(, $message:expr)? $(; $($arg),* $(,)? )? )`
+/// - `log_descriptor_ref!( $(:dyn)? $level:expr $(, target: $target:expr)?
+///   $(, $message:expr)? $(, keys: $keys:expr $(,)? )? )`
+/// - `log_descriptor_ref!( descriptor: $descriptor:expr $(,)? )`
+/// - `log_descriptor_ref!( descriptor_ref: $descriptor_ref:expr $(,)? )`
 ///
 /// This macro syntax is similar to the `log!` macro.
 /// For the detailed syntax documentation, please see the [`log!`] macro
@@ -313,12 +313,12 @@ macro_rules! log_descriptor_ref {
 /// # Syntax
 ///
 /// Accepted forms include:
-/// - `span_descriptor!( $(:dyn)? $level:expr $(, target: $target:expr)? $(,
-///   $message:expr)? $(; $($arg),* $(,)? )? )`
-/// - `span_descriptor!( $level:expr $(, target: $target:expr)? $(,
+/// - `span_descriptor_ref!( $(:dyn)? $level:expr $(, target: $target:expr)?
+///   $(, $message:expr)? $(; $($arg),* $(,)? )? )`
+/// - `span_descriptor_ref!( $level:expr $(, target: $target:expr)? $(,
 ///   $message:expr)? $(, keys: $keys:expr $(,)? )? )`
-/// - `span_descriptor!( descriptor: $descriptor:expr $(,)? )`
-/// - `span_descriptor!( descriptor_ref: $descriptor_ref:expr $(,)? )`
+/// - `span_descriptor_ref!( descriptor: $descriptor:expr $(,)? )`
+/// - `span_descriptor_ref!( descriptor_ref: $descriptor_ref:expr $(,)? )`
 ///
 /// This macro syntax is similar to the `log!` macro.
 /// For the detailed syntax documentation, please see the [`log!`] macro
@@ -327,7 +327,7 @@ macro_rules! log_descriptor_ref {
 /// With a constant level, the descriptor is stored in a `static` and returned
 /// by reference.
 /// With `:dyn $level:expr`, one static descriptor is generated per built-in
-/// [`Level`] and selected at runtime.
+/// [`SpanLevel`] and selected at runtime.
 ///
 /// # Examples
 ///
@@ -346,7 +346,7 @@ macro_rules! log_descriptor_ref {
 ///
 /// [`Descriptor`]: crate::Descriptor
 /// [`log!`]: crate::log!
-/// [`Level`]: crate::Level
+/// [`SpanLevel`]: crate::SpanLevel
 #[macro_export]
 macro_rules! span_descriptor_ref {
     ( :dyn $level:expr, $($tt:tt)* ) => {{
@@ -369,10 +369,10 @@ macro_rules! span_descriptor_ref {
         }
     }};
     ( descriptor_ref: $descriptor:expr $(, $($args:tt)* )? ) => {
-        $crate::log_descriptor!( descriptor: $descriptor $(, $( $args )* )? )
+        $crate::span_descriptor!( descriptor: $descriptor $(, $( $args )* )? )
     };
     ( descriptor_ref: $descriptor:expr $(; $($args:tt)* )? ) => {
-        $crate::log_descriptor!( descriptor: $descriptor $(; $( $args )* )? )
+        $crate::span_descriptor!( descriptor: $descriptor $(; $( $args )* )? )
     };
     ( $($tt:tt)* ) => {{
         static DESCRIPTOR: $crate::Descriptor = $crate::span_descriptor!($($tt)*);

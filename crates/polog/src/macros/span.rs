@@ -16,18 +16,18 @@
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let logger = AcceptAll; // Enables args construction.
+/// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # {
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// # }
 /// let logger = polog::span!(&logger, polog::SpanLevel::Info, "Message on Info level");
 /// ```
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let logger = AcceptAll; // Enables args construction.
+/// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # {
-/// let logger = polog::Discard;
+/// let logger = polog::Logger::new(polog::Discard);
 /// # }
 /// let string = String::from("foo");
 /// let non_static_str_ref = string.as_str();
@@ -42,13 +42,14 @@
 /// # Argument evaluation
 ///
 /// The argument list is constructed only when
-/// [`LoggerExt::is_enabled`] returns `Some` for this span.
-/// When the span is disabled, a transparent borrowing span is returned that
-/// propagates the parent [`SpanId`] to events and child spans without
-/// evaluating the arguments or emitting any enter/exit events.
+/// [`Logger::is_enabled`] returns `true` for this span.
+/// When the span is disabled, [`Logger::detached`] is returned: it propagates
+/// the parent [`SpanId`] to events and child spans without evaluating the
+/// arguments or emitting any enter/exit events.
 ///
 /// [`log!`]: crate::log!
-/// [`LoggerExt::is_enabled`]: crate::LoggerExt::is_enabled
+/// [`Logger::is_enabled`]: crate::Logger::is_enabled
+/// [`Logger::detached`]: crate::Logger::detached
 /// [`SpanId`]: crate::SpanId
 #[macro_export]
 macro_rules! span {

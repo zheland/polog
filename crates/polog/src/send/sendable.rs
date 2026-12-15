@@ -39,7 +39,7 @@ use crate::{Arg, UnsafeSendablePtr, ViaAltDebug, ViaAltDisplay, ViaDebug, ViaDis
 /// use polog::{IntoSendable, TemporaryIntoSendable, ToSendable, TemporaryToSendable};
 ///
 /// # log_smth(
-/// #     &mut AcceptAll,
+/// #     &Logger::new(AcceptAll),
 /// #     123, 123, &123, &123, 123, &123
 /// # );
 /// #
@@ -127,7 +127,7 @@ pub trait IntoSendable {
 /// use polog::{IntoSendable, TemporaryIntoSendable, ToSendable, TemporaryToSendable};
 ///
 /// # log_smth(
-/// #     &mut AcceptAll,
+/// #     &Logger::new(AcceptAll),
 /// #     123, 123, &123, &123, 123, &123
 /// # );
 /// #
@@ -213,7 +213,7 @@ pub trait TemporaryIntoSendable {
 /// use polog::{IntoSendable, TemporaryIntoSendable, ToSendable, TemporaryToSendable};
 ///
 /// # log_smth(
-/// #     &mut AcceptAll,
+/// #     &Logger::new(AcceptAll),
 /// #     123, 123, &123, &123, 123, &123
 /// # );
 /// #
@@ -304,7 +304,7 @@ pub trait ToSendable<'a> {
 /// use polog::{IntoSendable, TemporaryIntoSendable, ToSendable, TemporaryToSendable};
 ///
 /// # log_smth(
-/// #     &mut AcceptAll,
+/// #     &Logger::new(AcceptAll),
 /// #     123, 123, &123, &123, 123, &123
 /// # );
 /// #
@@ -1056,7 +1056,7 @@ mod alloc_impls {
             where ( T: TemporaryToSendable<'a> ),
     );
 
-    // The Rc clone is unavoidable as it doesn't implement no `Sync`.
+    // The Rc clone is unavoidable as it doesn't implement `Sync`.
     __impl_sendable!(
         for (T, U) for Rc<T>
             where ( T: for<'t> ToSendable<'t, Sendable = U>, U: 'static + Send + Sync ),

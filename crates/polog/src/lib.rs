@@ -347,17 +347,17 @@
 //! Primary structs:
 //! - [`Descriptor`]: Metadata describing a span or event.
 //! - [`BorrowingSpan`]: An active span that borrows a handler and emits an exit
-//!   event on drop. Created by [`LoggerExt::borrowing_span`] and
-//!   [`LoggerExt::transparent_borrowing_span`].
+//!   event on drop. Created by [`Logger::borrowing_span`] and
+//!   [`Logger::transparent_borrowing_span`].
 //! - [`OwningSpan`]: An active span that owns a handler and emits an exit event
 //!   on drop. Created by materializing [`DeferredSpan`] with
 //!   [`DeferredSpan::enter`].
 //! - [`DeferredSpan`]: A span that owns a cloned handler and arguments builder
 //!   and emits no events until materialized. Created by
-//!   [`LoggerExt::deferred_span`].
+//!   [`Logger::deferred_span`].
 //! - [`DetachedLogger`]: A logger handle that owns a cloned handler and carries
 //!   a parent [`SpanId`], but does not represent a span itself. Created by
-//!   [`LoggerExt::detach`].
+//!   [`Logger::detach`].
 //! - [`PollInstrumented`]: A future wrapper that emits per‑poll events on a
 //!   `Detached` span.
 //! - [`SpanId`]: The unique span identifier managed by the logger handler.
@@ -397,7 +397,7 @@
 //! `:dyn` modifier before the level:
 //! ```rust
 //! # use polog_test_helpers::accept_all::AcceptAll;
-//! # let logger = AcceptAll;
+//! # let logger = polog::Logger::new(AcceptAll);
 //! # let level = polog::Level::Info;
 //! # let arg = 123;
 //! #
@@ -448,7 +448,7 @@
 //! # use polog_test_helpers::accept_all::AcceptAll;
 //! # use core::time::Duration;
 //! # const KEY_CONST: &str = "key_const";
-//! # let logger = AcceptAll;
+//! # let logger = polog::Logger::new(AcceptAll);
 //! # let foo = 123;
 //! #
 //! polog::info!(
@@ -516,7 +516,7 @@
 //! # use polog_test_helpers::accept_all::AcceptAll;
 //! # use polog::DecorateSendable;
 //! # use std::borrow::Cow;
-//! # let logger = AcceptAll;
+//! # let logger = polog::Logger::new(AcceptAll);
 //! # let custom_static_sendable_displayable = core::net::Ipv4Addr::LOCALHOST;
 //! # let some_string = String::from("abc") + "abc";
 //! # let any_display_impl_type = &core::net::Ipv4Addr::LOCALHOST;
@@ -587,7 +587,7 @@
 //! #     }
 //! # }
 //! # const KEY_VALUE: &str = "key";
-//! # let logger = AcceptAll;
+//! # let logger = polog::Logger::new(AcceptAll);
 //! # let std_print = 123;
 //! # let std_display = 123;
 //! # let std_debug = [1, 2, 3];
@@ -666,7 +666,7 @@
 //! #     }
 //! # }
 //! # const KEY_VALUE: &str = "key";
-//! # let logger = AcceptAll;
+//! # let logger = polog::Logger::new(AcceptAll);
 //! # let std_print = 123;
 //! # let std_display = 123;
 //! # let std_debug = [1, 2, 3];
@@ -732,8 +732,8 @@
 //!         &__DESCRIPTOR
 //!     };
 //!     let logger = &mut *(&logger);
-//!     if let Some(context) = polog::LoggerExt::try_enable(logger, descriptor) {
-//!         polog::LoggerExt::log(
+//!     if let Some(context) = polog::Logger::try_enable(logger, descriptor) {
+//!         polog::Logger::log(
 //!             logger,
 //!             descriptor,
 //!             // Internally passes arguments as a nested tuple.
@@ -771,7 +771,7 @@
 //!             context,
 //!         );
 //!     }
-//!     polog::LoggerExt::panic_if_critical(logger, descriptor);
+//!     polog::Logger::panic_if_critical(logger, descriptor);
 //! }
 //! ```
 //!
@@ -794,7 +794,7 @@
 //! | [`owning_span!`] | [`OwningSpan<H>`] | owned (`H`) | yes | yes (if `H: Send`) |
 //! | [`deferred_span!`] | [`DeferredSpan<H, _>`] | owned (cloned) | no (until materialized) | yes (if `H: Send`) |
 //!
-//! In addition, [`LoggerExt::detach`] creates a [`DetachedLogger<H>`]: a
+//! In addition, [`Logger::detach`] creates a [`DetachedLogger<H>`]: a
 //! lightweight logger handle that carries a cloned handler and the current
 //! [`SpanId`] but does not represent a span itself.
 //! A span created from a `DetachedLogger` (for example, with `span!`) is
@@ -823,7 +823,7 @@
 //!   to [`PollInstrument::poll_instrument`] to wrap a future with per‑poll
 //!   events.
 //!
-//! - **Use [`LoggerExt::detach`] when a span context must cross a thread or
+//! - **Use [`Logger::detach`] when a span context must cross a thread or
 //!   task boundary** but the span itself does not need to be stored as a value.
 //!   The returned [`DetachedLogger`] is a lightweight logger. Create spans from
 //!   it inside the spawned thread or task where their arguments are known.
@@ -838,7 +838,7 @@
 //!
 //! ```rust
 //! # use polog_test_helpers::accept_all::AcceptAll;
-//! # let logger = AcceptAll;
+//! # let logger = polog::Logger::new(AcceptAll);
 //! #
 //! use polog::TypeErasedOwningSpan;
 //!
@@ -1549,7 +1549,7 @@
 //! ```rust
 //! # #[cfg(feature = "std")] {
 //! # use polog_test_helpers::accept_all::AcceptAll;
-//! # let logger = AcceptAll;
+//! # let logger = polog::Logger::new(AcceptAll);
 //! # let path = std::path::Path::new("foo");
 //! # let os_err = std::io::Error::new(std::io::ErrorKind::NotFound, "File not found");
 //! polog::error!(&logger, "Failed to read file"; ? path, reason = % os_err); // For owned args.
@@ -1566,7 +1566,7 @@
 //! provides a **lazy formatted value** syntax:
 //! ```rust
 //! # use polog_test_helpers::accept_all::AcceptAll;
-//! # let logger = AcceptAll;
+//! # let logger = polog::Logger::new(AcceptAll);
 //! # let high = 0x1234;
 //! # let low = 0x5678;
 //! # let frac = 0.1234;
@@ -1709,7 +1709,7 @@
 //! No thread-local lookup per event, and the span context is visible from every
 //! function signature.
 //! Detaching across a thread or task boundary is an explicit
-//! `LoggerExt::detach`, not an inheritance from a thread-local that may or may
+//! `Logger::detach`, not an inheritance from a thread-local that may or may
 //! not be set.
 //!
 //! ## Why are there no dynamic span fields?
@@ -1831,7 +1831,7 @@
 //!
 //! - The `Logger` parameter is ordinary `&mut L where L: polog::Logger`; no
 //!   logging or span signature mentions a runtime type.
-//! - `LoggerExt::detach` and `LoggerExt::borrowing_span` produce
+//! - `Logger::detach` and `Logger::borrowing_span` produce
 //!   `DetachedLogger` and `OwningSpan` that are `Send` when the handler is
 //!   `Send`, so a span can be moved into `tokio::spawn`,
 //!   `async_std::task::spawn`, `smol::spawn`, or a hand‑rolled future.
@@ -1926,7 +1926,7 @@
 //! # use core::alloc::Allocator;
 //! # use core::fmt;
 //! # use polog::TemporaryIntoSendable;
-//! # let logger = AcceptAll;
+//! # let logger = polog::Logger::new(AcceptAll);
 //! # let my_str = "abc";
 //! # let my_alloc = std::alloc::Global;
 //! #
@@ -2138,10 +2138,10 @@
 //! [`polog-util`]: https://docs.rs/polog-util/latest/polog_util/
 //! [`Debug`]: https://doc.rust-lang.org/stable/core/fmt/trait.Debug.html
 //! [`Logger`]: trait.Logger.html
-//! [`LoggerExt::borrowing_span`]: trait.LoggerExt.html#method.borrowing_span
-//! [`LoggerExt::transparent_borrowing_span`]: trait.LoggerExt.html#method.transparent_span
-//! [`LoggerExt::deferred_span`]: trait.LoggerExt.html#method.deferred_span
-//! [`LoggerExt::detach`]: trait.LoggerExt.html#method.detach
+//! [`Logger::borrowing_span`]: trait.LoggerExt.html#method.borrowing_span
+//! [`Logger::transparent_borrowing_span`]: trait.LoggerExt.html#method.transparent_span
+//! [`Logger::deferred_span`]: trait.LoggerExt.html#method.deferred_span
+//! [`Logger::detach`]: trait.LoggerExt.html#method.detach
 //! [`DynHandler`]: trait.DynHandler.html
 //! [`DebuggableDynHandler`]: trait.DebuggableDynHandler.html
 //! [`Handler`]: trait.Handler.html

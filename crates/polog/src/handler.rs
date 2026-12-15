@@ -4,8 +4,8 @@ use crate::{ContextArgs, Descriptor, LogArgs, SpanId, default_log_related_panic}
 
 /// Functionality common to all [`Handler`] implementations.
 ///
-/// All methods are monomorphised over the argument types, enabling the compiler
-/// to inline and optimize the entire call chain.
+/// All methods take `&self`.
+/// Handlers use interior mutability for any state they need to update.
 pub trait BaseHandler {
     /// Checks whether the handler accepts the event described by `descriptor`.
     ///
@@ -15,9 +15,6 @@ pub trait BaseHandler {
     /// Callers must invoke this method before constructing log arguments so
     /// that disabled events pay no per‑event cost.
     /// The logging macros perform this two‑step protocol automatically.
-    ///
-    /// [`Handler::log`]: Self::log
-    /// [`Handler::enter_span`]: Self::enter_span
     fn is_enabled(&self, descriptor: &'static Descriptor) -> bool;
 
     /// Flushes any buffered records.
@@ -34,8 +31,8 @@ pub trait BaseHandler {
 
     /// Flushes any buffered records as part of a failure path.
     ///
-    /// Called by [`LoggerExt::flush_and_panic`] and
-    /// [`LoggerExt::panic_if_critical`] immediately before
+    /// Called by [`Logger::flush_and_panic`] and
+    /// [`Logger::panic_if_critical`] immediately before
     /// [`BaseHandler::panic`], and by user code from any cooperative failure
     /// context: a panic hook, an `atexit` callback, or a dedicated thread to
     /// which a signal has been routed for handling outside the signal handler.
@@ -43,7 +40,7 @@ pub trait BaseHandler {
     /// # For implementors
     ///
     /// The method runs in normal (non-signal) context, while no other thread
-    /// holds a mutable borrow of this handler.
+    /// is concurrently mutating the handler's internal state.
     /// It may allocate, take locks, format, and call `io::Write`.
     ///
     /// **It must not panic.** A panic inside `flush_on_panic` while another
@@ -66,13 +63,13 @@ pub trait BaseHandler {
     /// A backend that supports signal-time flushing must expose a different
     /// interface for that purpose.
     ///
-    /// [`LoggerExt::flush_and_panic`]: crate::LoggerExt::flush_and_panic
-    /// [`LoggerExt::panic_if_critical`]: crate::LoggerExt::panic_if_critical
+    /// [`Logger::flush_and_panic`]: crate::Logger::flush_and_panic
+    /// [`Logger::panic_if_critical`]: crate::Logger::panic_if_critical
     fn flush_on_panic(&self);
 
     /// Returns whether a [`Level::Bug`] event should panic after being logged.
     ///
-    /// [`LoggerExt::panic_if_critical`] and the `bug!` macro call this once per
+    /// [`Logger::panic_if_critical`] and the `bug!` macro call this once per
     /// event at the [`Level::Bug`] level.
     /// Returning `true` causes the call to invoke [`BaseHandler::panic`] after
     /// the event has been emitted.
@@ -82,7 +79,7 @@ pub trait BaseHandler {
     /// the default profile is used.
     ///
     /// [`Level::Bug`]: crate::Level::Bug
-    /// [`LoggerExt::panic_if_critical`]: crate::LoggerExt::panic_if_critical
+    /// [`Logger::panic_if_critical`]: crate::Logger::panic_if_critical
     #[inline]
     fn should_panic_on_bug(
         &self,
@@ -94,8 +91,8 @@ pub trait BaseHandler {
 
     /// Panics after a critical log event.
     ///
-    /// Called by [`LoggerExt::flush_and_panic`] for [`Level::Fatal`] events and
-    /// by [`LoggerExt::panic_if_critical`] when the event is at
+    /// Called by [`Logger::flush_and_panic`] for [`Level::Fatal`] events and
+    /// by [`Logger::panic_if_critical`] when the event is at
     /// [`Level::Fatal`] or at [`Level::Bug`] with
     /// [`should_panic_on_bug`] returning `true`.
     ///
@@ -115,8 +112,8 @@ pub trait BaseHandler {
     /// [`should_panic_on_bug`]: Self::should_panic_on_bug
     /// [`Level::Bug`]: crate::Level::Bug
     /// [`Level::Fatal`]: crate::Level::Fatal
-    /// [`LoggerExt::flush_and_panic`]: crate::LoggerExt::flush_and_panic
-    /// [`LoggerExt::panic_if_critical`]: crate::LoggerExt::panic_if_critical
+    /// [`Logger::flush_and_panic`]: crate::Logger::flush_and_panic
+    /// [`Logger::panic_if_critical`]: crate::Logger::panic_if_critical
     #[inline]
     #[track_caller]
     fn panic(&self, descriptor: &'static Descriptor, span_id: Option<SpanId>) -> ! {
@@ -146,16 +143,17 @@ pub trait BaseHandler {
 /// Each implementation may filter, record, or transform events, and may
 /// optionally augment or inspect the accompanying context.
 ///
-/// Use `Handler` when a handler must be type-erased — for example, to store
-/// a span whose concrete backend type cannot be named in the containing
-/// struct's type, while still emitting the span's exit event on drop. In every
-/// other situation, bound on [`Handler`] or [`SharedHandler`] instead.
+/// Use `Handler` when the handler type must be erased — for example, to store
+/// a [`Logger`] whose concrete backend type cannot be named in the containing
+/// struct's type.
+/// For ordinary call sites prefer [`Logger`] directly.
 ///
 /// # Root context
 ///
 /// `Context` is the incoming context type at the start of the handler chain.
-/// The blanket [`Logger`] impl exists only for `Handler<()>`: the ergonomic
-/// call-site API always starts from `()` and lets middleware enrich it.
+/// The default generic parameter of [`Logger`] is `dyn 'static + Send + Sync +
+/// Handler<()>`: the ergonomic call-site API always starts from `()` context
+/// and lets middleware enrich it.
 /// A handler with a non-empty `Context` cannot be used through [`Logger`] and
 /// must either be driven manually or wrapped by middleware that supplies that
 /// context starting from `()`.
@@ -166,8 +164,8 @@ pub trait BaseHandler {
 ///
 /// `Handler<Context>` is object-safe: it has no associated types, no
 /// generic methods, and no `Self` in return position.
-/// This allows trait /// objects such as `Box<dyn Handler<()> + Send +
-/// Sync>` to be constructed /// and stored.
+/// This allows trait objects such as `Box<dyn Handler<()> + Send + Sync>` to be
+/// constructed and stored.
 ///
 /// [`enter_poll_span`]: Self::enter_poll_span
 /// [`pending_poll_span`]: Self::pending_poll_span
@@ -182,7 +180,7 @@ where
     /// Processes an event with the given structured arguments and enriched
     /// context.
     ///
-    /// This method is only called when [`Handler::is_enabled`] has
+    /// This method is only called when [`BaseHandler::is_enabled`] has
     /// returned `true`.
     /// Implementations should not re‑check whether the event is enabled.
     fn log(
@@ -195,12 +193,12 @@ where
 
     /// Begins a new execution span.
     ///
-    /// This method is only called when [`Handler::is_enabled`] has
+    /// This method is only called when [`BaseHandler::is_enabled`] has
     /// returned `true`.
     /// Implementations should not re‑check whether the span is enabled.
-    ///
+    ///   
     /// Spans model hierarchical regions of execution.
-    /// The returned identifier should be supplied to subsequent calls to
+    /// The `span_id` parameter should be supplied to subsequent calls to
     /// [`log`] and [`Handler::exit_span`] so that events can be correlated.
     ///
     /// [`log`]: Self::log
@@ -219,9 +217,6 @@ where
     ///
     /// The span was already accepted by [`Handler::is_enabled`] when it was
     /// entered, so this method should not re‑check whether the span is enabled.
-    ///
-    /// `span_kind` is the same value that was passed to [`Handler::enter_span`]
-    /// for this span.
     fn exit_span(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context);
 
     /// Records that a poll of the future associated with `span_id` has begun.

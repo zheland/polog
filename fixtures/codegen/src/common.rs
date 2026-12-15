@@ -48,7 +48,7 @@ impl DetachedLogger {
         #[cfg(feature = "polog")]
         {
             let logger = crate::backends::polog::PologLogger::new(polog::LevelFilter::Info);
-            polog = polog::LoggerExt::detach(&logger);
+            polog = polog::Logger::detached(&logger);
         };
 
         Self {
@@ -93,7 +93,7 @@ macro_rules! nested_span {
         #[cfg(all(feature = "span", feature = "polog"))]
         let polog = ::polog::info_span!( &mut $span.polog, $msg $(; $($value),*)? );
         #[cfg(all(not(feature = "span"), feature = "polog"))]
-        let polog = ::polog::LoggerExt::transparent_borrowing_span(&mut $span.polog);
+        let polog = ::polog::Logger::transparent_borrowing_span(&mut $span.polog);
 
         $crate::common::Span {
             #[cfg(all(feature = "span", feature = "tracing"))]
@@ -115,7 +115,7 @@ macro_rules! into_detached {
         let slog = $span.slog.clone();
 
         #[cfg(feature = "polog")]
-        let polog = ::polog::LoggerExt::detach(&$span.polog);
+        let polog = ::polog::Logger::detached(&$span.polog);
 
         $crate::common::DetachedLogger {
             #[cfg(feature = "slog")]

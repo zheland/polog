@@ -87,7 +87,7 @@ macro_rules! m {
                                 i, :t trace_id, :t ? trace_data
                             );
                             #[cfg(all(not(feature = "span"), feature = "polog"))]
-                            let polog = ::polog::LoggerExt::transparent_borrowing_span(&span.polog);
+                            let polog = ::polog::Logger::transparent_borrowing_span(&span.polog);
 
                             $crate::common::Span {
                                 #[cfg(all(feature = "span", feature = "tracing"))]

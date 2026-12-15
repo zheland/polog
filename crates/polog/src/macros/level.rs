@@ -39,9 +39,9 @@ macro_rules! define_level_macro {
         ///
         #[doc = concat!("```rust" $(, ",", $should_panic )? )]
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let logger = AcceptAll; // Enables args construction.
+        /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
         /// # {
-        /// let logger = polog::Discard;
+        /// let logger = polog::Logger::new(polog::Discard);
         /// # }
         #[doc = concat!(
             "polog::", ::core::stringify!($macro),
@@ -51,9 +51,9 @@ macro_rules! define_level_macro {
         ///
         #[doc = concat!("```rust" $(, ",", $should_panic )? )]
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let logger = AcceptAll; // Enables args construction.
+        /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
         /// # {
-        /// let logger = polog::Discard;
+        /// let logger = polog::Logger::new(polog::Discard);
         /// # }
         /// let string = String::from("foo");
         /// let non_static_str_ref = string.as_str();
@@ -94,11 +94,11 @@ define_level_macro!(
 
 define_level_macro!(
     $, bug, Level::Bug, log,
-    " and panics if `logger.should_panic_on_bug()` returns `true`.",
-    "\n# Panics\n\nPanics if `logger.should_panic_on_bug` returns `true`.\n\
-     If not overridden by the log `Handler` implementation it returns \
-     `cfg!(debug_assertions)` and therefore panic on dev builds and don't \
-     panic on release build when default profile options are used.
+    " and panics if the handler's `should_panic_on_bug` returns `true`.",
+    "\n# Panics\n\nPanics if the handler's `should_panic_on_bug` returns `true`.\n\
+     If not overridden by the `Handler` implementation, it returns \
+     `cfg!(debug_assertions)` and therefore panics on dev builds and does not \
+     panic on release builds when default profile options are used.
     ", "ignore"
 );
 
@@ -118,7 +118,7 @@ define_level_macro!($, trace, Level::Trace, log, ".");
 /// - `$extra_doc` is appended verbatim.
 macro_rules! define_level_macro {
     ( $d:tt, $macro:ident, $level_kind:ident::$level:ident ) => {
-        #[doc = concat!("Constructs a borrowing span at the ", stringify!($level), " level.")]
+        #[doc = concat!("Constructs a span at the ", stringify!($level), " level.")]
         ///
         /// # Syntax
         ///
@@ -137,9 +137,9 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let logger = AcceptAll; // Enables args construction.
+        /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
         /// # {
-        /// let logger = polog::Discard;
+        /// let logger = polog::Logger::new(polog::Discard);
         /// # }
         #[doc = concat!(
             "let logger = polog::", ::core::stringify!($macro),
@@ -149,9 +149,9 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let logger = AcceptAll; // Enables args construction.
+        /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
         /// # {
-        /// let logger = polog::Discard;
+        /// let logger = polog::Logger::new(polog::Discard);
         /// # }
         /// let string = String::from("foo");
         /// let non_static_str_ref = string.as_str();

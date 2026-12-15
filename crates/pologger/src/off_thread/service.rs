@@ -28,7 +28,7 @@ use polog_util::OffloaderHandle;
 /// queued events, format them, flush).
 /// In synchronous contexts this is acceptable.
 /// In async runtimes or signal handlers, call
-/// [`polog::LoggerExt::flush_blocking`] on the logger before letting it drop
+/// [`polog::Logger::flush_blocking`] on the logger before letting it drop
 /// so that most of the work is already done by the time `Drop` runs.
 ///
 /// # Decomposing

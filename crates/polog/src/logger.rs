@@ -1,13 +1,15 @@
 #[cfg(feature = "alloc")]
-use crate::SpanIdGenerator;
-use crate::{Descriptor, Level, LogArgs, SpanId};
-
-use core::fmt;
-
-#[cfg(feature = "alloc")]
 use alloc::sync::Arc;
+use core::fmt;
+#[cfg(not(feature = "alloc"))]
+use core::marker::PhantomData;
 
 use crate::Handler;
+#[cfg(feature = "alloc")]
+use crate::SpanIdGenerator;
+#[cfg(not(feature = "alloc"))]
+use crate::default_log_related_panic;
+use crate::{Descriptor, Level, LogArgs, SpanId};
 
 /// A frontend for emitting events and managing spans.
 ///
@@ -65,7 +67,7 @@ impl Logger {
     /// Creates a logger that erases the handler's concrete type.
     ///
     /// This is the default constructor.
-    /// The most code should use it.
+    /// Most code should use it.
     /// To preserve the handler type (for bridges or diagnostic tooling),
     /// use [`new_concrete`].
     ///
@@ -82,7 +84,7 @@ impl Logger {
         H: 'static + Send + Sync + Handler<()>,
     {
         // `Shared<H>` here is sized.
-        // The coercion to `Shared<dyn Handler>` happens through `Box`'s
+        // The coercion to `Shared<dyn Handler>` happens through `Arc`'s
         // unsizing on the annotated `let`.
         let shared: Arc<Shared<dyn 'static + Send + Sync + Handler<()>>> = Arc::new(Shared {
             span_id_generator: SpanIdGenerator::new(),
@@ -121,9 +123,6 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
     where
         H: Sized,
     {
-        // `Shared<H>` here is sized.
-        // The coercion to `Shared<dyn Handler>` happens through `Box`'s
-        // unsizing on the annotated `let`.
         let shared: Arc<Shared<H>> = Arc::new(Shared {
             span_id_generator: SpanIdGenerator::new(),
             handler,
@@ -210,13 +209,15 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
         let is_enabled = self.shared.handler.is_enabled(descriptor);
         #[cfg(not(feature = "alloc"))]
         let is_enabled = false;
+        #[cfg(not(feature = "alloc"))]
+        let _ = descriptor;
 
         is_enabled
     }
 
     /// Emits an event with the given structured arguments.
     ///
-    /// Callers must first call [`LoggerExt::is_enabled`].
+    /// Callers must first call [`Logger::is_enabled`].
     /// This method does not call [`Handler::is_enabled`] and does not
     /// re-check whether the event is enabled.
     #[inline]
@@ -226,11 +227,13 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
     {
         #[cfg(feature = "alloc")]
         self.shared.handler.log(descriptor, args, self.span.id, ());
+        #[cfg(not(feature = "alloc"))]
+        let _ = (descriptor, args);
     }
 
     /// Opens a new span.
     ///
-    /// Callers must first call [`LoggerExt::is_enabled`].
+    /// Callers must first call [`Logger::is_enabled`].
     /// This method does not call [`Handler::is_enabled`] and does not
     /// re-check whether the event is enabled.
     #[inline]
@@ -245,12 +248,20 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
         #[cfg(feature = "alloc")]
         (self.shared.handler).enter_span(descriptor, args, self.span.id, span_id, ());
 
+        #[cfg(not(feature = "alloc"))]
+        let _ = (descriptor, args);
+
         Self {
             #[cfg(feature = "alloc")]
             shared: Arc::clone(&self.shared),
+            #[cfg(not(feature = "alloc"))]
+            _handler: PhantomData,
             span: Span {
                 descriptor: Some(descriptor),
+                #[cfg(feature = "alloc")]
                 id: Some(span_id),
+                #[cfg(not(feature = "alloc"))]
+                id: None,
             },
         }
     }
@@ -265,19 +276,21 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
     /// parent, so they correlate with the current span in the backend's view.
     ///
     /// Unlike [`span`], this does not create a new span; unlike
-    /// [`to_logger_without_span`], the current span context is preserved.
+    /// [`detached_root`], the current span context is preserved.
     /// Use it to hand a logger to another thread or task, or to wrap a future
     /// for poll instrumentation, without starting a new span.
     ///
     /// [`SpanId`]: crate::SpanId
     /// [`span`]: Self::span
-    /// [`to_logger_without_span`]: Self::to_logger_without_span
+    /// [`detached_root`]: Self::detached_root
     #[inline]
     #[must_use]
     pub fn detached(&self) -> Self {
         Self {
             #[cfg(feature = "alloc")]
             shared: Arc::clone(&self.shared),
+            #[cfg(not(feature = "alloc"))]
+            _handler: PhantomData,
             span: Span {
                 descriptor: None,
                 id: self.span.id,
@@ -304,7 +317,10 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
     #[must_use]
     pub fn detached_root(&self) -> Self {
         Self {
+            #[cfg(feature = "alloc")]
             shared: Arc::clone(&self.shared),
+            #[cfg(not(feature = "alloc"))]
+            _handler: PhantomData,
             span: Span {
                 descriptor: None,
                 id: None,
@@ -340,8 +356,8 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
 
     /// Flushes any buffered records as part of a failure path.
     ///
-    /// Called by [`LoggerExt::flush_and_panic`] and
-    /// [`LoggerExt::panic_if_critical`] immediately before
+    /// Called by [`Logger::flush_and_panic`] and
+    /// [`Logger::panic_if_critical`] immediately before
     /// [`BaseHandler::panic`], and by user code from any cooperative failure
     /// context: a panic hook, an `atexit` callback, or a dedicated thread to
     /// which a signal has been routed for handling outside the signal handler.
@@ -351,7 +367,7 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
         self.shared.handler.flush_on_panic();
     }
 
-    /// Logs a critical event and panics unconditionally.
+    /// Flushes buffered records and panics unconditionally.
     ///
     /// Flushes buffered records with [`BaseHandler::flush_on_panic`] before
     /// calling [`BaseHandler::panic`].
@@ -363,8 +379,13 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
     #[track_caller]
     pub fn flush_and_panic(&self, descriptor: &'static Descriptor) -> ! {
         // Ensure buffered fatal logs are written.
+        #[cfg(feature = "alloc")]
         self.shared.handler.flush_on_panic();
-        self.shared.handler.panic(descriptor, self.span.id)
+        #[cfg(feature = "alloc")]
+        self.shared.handler.panic(descriptor, self.span.id);
+
+        #[cfg(not(feature = "alloc"))]
+        default_log_related_panic(descriptor, self.span.id)
     }
 
     /// Panics if `descriptor` denotes a critical event.
@@ -373,6 +394,9 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
     /// [`BaseHandler::should_panic_on_bug`] returns `true`.
     /// Before panicking, buffered records are flushed with
     /// [`BaseHandler::flush_on_panic`].
+    ///
+    /// Without the `alloc` feature no handler is attached, and only
+    /// [`Level::Fatal`] is treated as critical.
     ///
     /// # Panics
     ///
@@ -383,6 +407,7 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
     #[inline]
     #[track_caller]
     pub fn panic_if_critical(&self, descriptor: &'static Descriptor) {
+        #[cfg(feature = "alloc")]
         if descriptor.level == Level::Fatal
             || (descriptor.level == Level::Bug
                 && self
@@ -390,6 +415,11 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
                     .handler
                     .should_panic_on_bug(descriptor, self.span.id))
         {
+            self.flush_and_panic(descriptor);
+        }
+
+        #[cfg(not(feature = "alloc"))]
+        if descriptor.level == Level::Fatal {
             self.flush_and_panic(descriptor);
         }
     }
@@ -410,20 +440,21 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Drop for Logger<H> {
 impl<H: ?Sized + 'static + Send + Sync + Handler<()>> fmt::Debug for Logger<H> {
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Logger")
-            .field("shared", &self.shared)
-            .field("span", &self.span)
-            .finish()
+        let mut f = f.debug_struct("Logger");
+        #[cfg(feature = "alloc")]
+        let &mut _ = f.field("shared", &self.shared);
+        let &mut _ = f.field("span", &self.span);
+        f.finish()
     }
 }
 
+#[cfg(feature = "alloc")]
 impl<H: ?Sized + 'static + Send + Sync + Handler<()>> fmt::Debug for Shared<H> {
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut f = f.debug_struct("Shared");
-        let &mut _ = f.field("span_id_generator", &self.span_id_generator);
-        #[cfg(feature = "alloc")]
-        let &mut _ = f.field("handler", &fmt::from_fn(|f| self.handler.debug_fmt(f)));
-        f.finish()
+        f.debug_struct("Shared")
+            .field("span_id_generator", &self.span_id_generator)
+            .field("handler", &fmt::from_fn(|f| self.handler.debug_fmt(f)))
+            .finish()
     }
 }
