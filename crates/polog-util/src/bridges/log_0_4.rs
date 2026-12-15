@@ -22,14 +22,14 @@ use crate::{
 #[derive(Debug)]
 pub struct LogBridge<H>
 where
-    H: 'static + Send + Sync + Handler<()>,
+    H: ?Sized + 'static + Send + Sync + Handler<()>,
 {
     logger: Logger<H>,
 }
 
 impl<H> LogBridge<H>
 where
-    H: 'static + Send + Sync + Handler<()>,
+    H: ?Sized + 'static + Send + Sync + Handler<()>,
 {
     /// Creates a new bridge from `log` 0.4.x to `polog`.
     #[inline]
@@ -72,7 +72,7 @@ where
     #[inline]
     pub fn try_install_global(self) -> Result<(), log_0_4::SetLoggerError>
     where
-        H: 'static + Send + Sync + Handler<()> + ExternalHandler<()>,
+        H: ExternalHandler<()>,
     {
         use alloc::boxed::Box;
 
@@ -85,7 +85,7 @@ where
 
 impl<H> log_0_4::Log for LogBridge<H>
 where
-    H: Send + Sync + Handler<()> + ExternalHandler<()>,
+    H: ?Sized + Send + Sync + Handler<()> + ExternalHandler<()>,
 {
     // See <https://docs.rs/log/latest/log/trait.Log.html#tymethod.log>
     //

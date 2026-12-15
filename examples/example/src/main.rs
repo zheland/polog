@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use either::Either;
 use parking_lot::RwLock;
-use polog::{Logger, LoggerExt, PollInstrument};
+use polog::{Logger, PollInstrument};
 use polog_util::bridges::log_0_4::LogBridge;
 use polog_util::bridges::slog_2::SlogBridge;
 use polog_util::bridges::tracing_0_1::TracingBridge;
@@ -14,103 +14,95 @@ use polog_util::bridges::tracing_0_1::TracingBridge;
 fn main() {
     let preset = std::env::args().nth(1);
     let filter = std::env::args().nth(2);
-    let mut logger = new_logger_handler(preset.as_deref(), filter.as_deref());
+    let handler = new_logger_handler(preset.as_deref(), filter.as_deref());
+    let logger = Logger::new_concrete(handler);
 
-    LogBridge::new(logger.clone()).try_install_global().unwrap();
-    TracingBridge::new(logger.clone())
+    LogBridge::new(logger.detached_root())
         .try_install_global()
         .unwrap();
-    let slog = SlogBridge::new(logger.clone()).into_slog_logger();
+    TracingBridge::new(logger.detached_root())
+        .try_install_global()
+        .unwrap();
+    let slog = SlogBridge::new(logger.detached_root()).into_slog_logger();
+    let logger = logger.into_erased();
 
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .unwrap();
-    polog::info!(&mut logger, "Tokio Runtime Started");
+    polog::info!(&logger, "Tokio Runtime Started");
 
-    rt.block_on(app(&mut logger.detach(), &slog));
+    rt.block_on(app(&logger, &slog));
 
     logger.flush_blocking();
 }
 
 #[inline]
-async fn app<L>(logger: &mut L, slog: &slog::Logger)
-where
-    L: Logger,
-{
-    let mut logger = polog::info_span!(logger; @fn);
+async fn app(logger: &Logger, slog: &slog::Logger) {
+    let logger = polog::info_span!(logger; @fn);
 
-    polog::info!(&mut logger, "Information Message"; key = "value");
-    polog::warn!(&mut logger, "Warning Message"; 123, 234, 345);
-    polog::error!(&mut logger, "Error Message"; ? ("a", 'b', 3, true), 1 - 2);
+    polog::info!(&logger, "Information Message"; key = "value");
+    polog::warn!(&logger, "Warning Message"; 123, 234, 345);
+    polog::error!(&logger, "Error Message"; ? ("a", 'b', 3, true), 1 - 2);
 
-    nested(&mut logger, 3);
+    nested(&logger, 3);
 
     let handle1 = std::thread::spawn({
-        let mut logger = logger.detach();
-        move || sync_fn(&mut logger, 1, 2)
+        let logger = logger.detached();
+        move || sync_fn(&logger, 1, 2)
     });
 
     let handle2 = std::thread::spawn({
-        let mut logger = logger.detach();
-        move || sync_fn(&mut logger, 3, 4)
+        let logger = logger.detached();
+        move || sync_fn(&logger, 3, 4)
     });
 
     handle1.join().unwrap();
     handle2.join().unwrap();
 
-    let _guard = polog::owning_debug_span!(&logger, "Movable Owned Guard");
+    let _guard = polog::debug_span!(&logger, "Movable Owned Guard");
 
     let handle1 = tokio::task::spawn({
-        let mut logger = logger.detach();
-        async move { async_fn(&mut logger, "foo").await }
+        let logger = logger.detached();
+        async move { async_fn(&logger, "foo").await }
     });
 
     let handle2 = tokio::task::spawn({
-        let mut logger = logger.detach();
-        async move { async_fn(&mut logger, "abcdefghi").await }
+        let logger = logger.detached();
+        async move { async_fn(&logger, "abcdefghi").await }
     });
 
     handle1.await.unwrap();
     handle2.await.unwrap();
 
-    let deferred = polog::deferred_trace_span!(&mut logger, "Instrumented In Place");
-    {
-        (|mut logger| async move { async_fn(&mut logger, "something").await })
-            .poll_instrument(deferred)
-    }
-    .await;
+    let deferred = polog::trace_span!(&logger, "Instrumented In Place");
+    { (|logger| async move { async_fn(&logger, "something").await }).poll_instrument(deferred) }
+        .await;
 
-    let deferred = polog::deferred_trace_span!(&mut logger, "Instrumented Detached");
+    let deferred = polog::trace_span!(&logger, "Instrumented Detached");
     tokio::task::spawn({
-        (|mut logger| async move { async_fn(&mut logger, "uh").await }).poll_instrument(deferred)
+        (|logger| async move { async_fn(&logger, "uh").await }).poll_instrument(deferred)
     })
     .await
     .unwrap();
 
-    foreign(&mut logger, slog);
+    foreign(&logger, slog);
 
-    sanitized(&mut logger);
+    sanitized(&logger);
 }
 
 #[inline]
-fn nested<L>(logger: &mut L, remained: u32)
-where
-    L: Logger,
-{
-    let mut logger = polog::debug_span!(logger; @fn, remained);
-    polog::trace!(&mut logger, "Message in Nested Function"; remained);
+fn nested(logger: &Logger, remained: u32) {
+    let logger = polog::debug_span!(logger; @fn, remained);
+    polog::trace!(&logger, "Message in Nested Function"; remained);
 
     if let Some(remained) = remained.checked_sub(1) {
-        nested(&mut logger, remained);
+        nested(&logger, remained);
     }
 }
 
-fn foreign<L>(logger: &mut L, slog_logger: &slog::Logger)
-where
-    L: Logger,
-{
-    let mut logger = polog::debug_span!(logger; @fn);
+fn foreign(logger: &Logger, slog_logger: &slog::Logger) {
+    let logger = polog::debug_span!(logger; @fn);
     logger.flush_blocking();
 
     log::info!(a = 1, b = 2; "`log::info!`");
@@ -154,11 +146,8 @@ where
     }
 }
 
-fn sanitized<L>(logger: &mut L)
-where
-    L: Logger,
-{
-    let mut logger = polog::debug_span!(
+fn sanitized(logger: &Logger) {
+    let logger = polog::debug_span!(
         logger,
         target: "abc\x7fdef",
         "Check\x7f sanitization\x07.";
@@ -166,7 +155,7 @@ where
         "\x1b[34mANSI\x1b[0m",
     );
     polog::debug!(
-        &mut logger,
+        &logger,
         target: "abc\x7fdef",
         "A\x7f B\x07.";
         "key\x7f\r." = "value\x7f\r.",
@@ -176,41 +165,32 @@ where
 
 #[expect(clippy::arithmetic_side_effects, reason = "never overflows")]
 #[inline]
-fn sync_fn<L>(logger: &mut L, param1: u32, param2: u32)
-where
-    L: Logger,
-{
-    let mut logger = polog::debug_span!(logger; @fn, param1, param2);
-    polog::trace!(&mut logger, "Message in Sync Function"; sum = param1 + param2);
+fn sync_fn(logger: &Logger, param1: u32, param2: u32) {
+    let logger = polog::debug_span!(logger; @fn, param1, param2);
+    polog::trace!(&logger, "Message in Sync Function"; sum = param1 + param2);
 }
 
 #[inline]
-async fn async_fn<L>(logger: &mut L, param: &str)
-where
-    L: Logger,
-{
-    let mut logger = polog::debug_span!(logger; @fn, :t param);
-    polog::trace!(&mut logger, "First Message in Async Function"; len = param.len());
+async fn async_fn(logger: &Logger, param: &str) {
+    let logger = polog::debug_span!(logger; @fn, :t param);
+    polog::trace!(&logger, "First Message in Async Function"; len = param.len());
     tokio::task::yield_now().await;
-    polog::trace!(&mut logger, "Second Message in Async Function"; len = param.len());
+    polog::trace!(&logger, "Second Message in Async Function"; len = param.len());
 }
 
 #[inline]
 fn new_logger_handler(
     preset: Option<&str>,
     filter: Option<&str>,
-) -> impl polog::SharedHandler<()> + polog_util::ExternalHandler<()> {
-    let span_id_generator = Arc::new(polog::SpanIdGenerator::new());
-
+) -> impl 'static + polog::Handler<()> + polog_util::ExternalHandler<()> {
     let filter = polog_util::FilterRules::parse(filter.unwrap_or("trace"))
         .unwrap()
         .to_owning();
 
-    let backend = new_logger_backend(Arc::clone(&span_id_generator), preset);
+    let backend = new_logger_backend(preset);
 
     let (handler, service) = polog_util::new_offloader(
         backend,
-        span_id_generator,
         polog_util::OffloaderCapacity::Bounded(8192),
         polog_util::OffloaderBackpressurePolicy::DROP_NEWEST,
         Some(Duration::from_millis(1)), // Flush_interval.
@@ -229,7 +209,6 @@ fn new_logger_handler(
 
 #[inline]
 fn new_logger_backend(
-    span_id_generator: Arc<polog::SpanIdGenerator>,
     preset: Option<&str>,
 ) -> pologger::Pologger<impl 'static + pologger::Formatter> {
     enum Formatter {
@@ -275,5 +254,5 @@ fn new_logger_backend(
         }
     };
 
-    pologger::Pologger::new(span_id_generator, formatter, Arc::new(RwLock::new(config)))
+    pologger::Pologger::new(formatter, Arc::new(RwLock::new(config)))
 }

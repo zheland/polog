@@ -144,18 +144,18 @@
 //!         // The span itself is created lazily on the spawned thread, so its
 //!         // arguments can depend on the thread's state and its enter timestamp is
 //!         // accurate.
-//!         let mut logger = logger.detach();
+//!         let logger = logger.detach();
 //!         move || {
-//!             let mut logger = polog::info_span!(&mut logger, "Thread"; ? param1, param2);
-//!             some_func(param1, param2, &mut logger)
+//!             let logger = polog::info_span!(&logger, "Thread"; ? param1, param2);
+//!             some_func(param1, param2, &logger)
 //!         }
 //!     });
 //!
 //!     let future1 = tokio::task::spawn({
-//!         let mut logger = logger.detach();
+//!         let logger = logger.detach();
 //!         async move {
-//!             let mut logger = polog::info_span!(&mut logger, "Task 1"; ? param1, param2);
-//!             some_async_func1(param1, param2, &mut logger).await
+//!             let logger = polog::info_span!(&logger, "Task 1"; ? param1, param2);
+//!             some_async_func1(param1, param2, &logger).await
 //!         }
 //!     });
 //!
@@ -166,7 +166,7 @@
 //!         // The instrumented span inherits `logger`'s descriptor and parent
 //!         // `SpanId`.
 //!         use polog::PollInstrument;
-//!         (|mut logger| async move { some_async_func2(param1, param2, &mut logger).await })
+//!         (|logger| async move { some_async_func2(param1, param2, &logger).await })
 //!             .poll_instrument(deferred)
 //!     });
 //!
@@ -397,11 +397,11 @@
 //! `:dyn` modifier before the level:
 //! ```rust
 //! # use polog_test_helpers::accept_all::AcceptAll;
-//! # let mut logger = AcceptAll;
+//! # let logger = AcceptAll;
 //! # let level = polog::Level::Info;
 //! # let arg = 123;
 //! #
-//! polog::log!(&mut logger, :dyn level, "Message"; arg);
+//! polog::log!(&logger, :dyn level, "Message"; arg);
 //! ```
 //!
 //! Without `:dyn`, the level must be a constant expression, and a single static
@@ -448,11 +448,11 @@
 //! # use polog_test_helpers::accept_all::AcceptAll;
 //! # use core::time::Duration;
 //! # const KEY_CONST: &str = "key_const";
-//! # let mut logger = AcceptAll;
+//! # let logger = AcceptAll;
 //! # let foo = 123;
 //! #
 //! polog::info!(
-//!     &mut logger,
+//!     &logger,
 //!     "Message";
 //!     @fn,                // key = "@fn", meta-attributes won't be displayed
 //!     foo,                // key = "foo"
@@ -516,7 +516,7 @@
 //! # use polog_test_helpers::accept_all::AcceptAll;
 //! # use polog::DecorateSendable;
 //! # use std::borrow::Cow;
-//! # let mut logger = AcceptAll;
+//! # let logger = AcceptAll;
 //! # let custom_static_sendable_displayable = core::net::Ipv4Addr::LOCALHOST;
 //! # let some_string = String::from("abc") + "abc";
 //! # let any_display_impl_type = &core::net::Ipv4Addr::LOCALHOST;
@@ -528,19 +528,19 @@
 //! # let arg2 = 234;
 //! # let arg3 = 345;
 //! #
-//! polog::info!(&mut logger, "Message"; str = "static str", int = 12345, float = 12.34);
-//! polog::info!(&mut logger, "Message"; :a custom_static_sendable_displayable);
-//! polog::info!(&mut logger, "Message"; :t some_string.as_str() );
-//! polog::info!(&mut logger, "Message"; :s % any_display_impl_type );
-//! polog::info!(&mut logger, "Message"; :s ? any_debug_impl_type );
-//! polog::info!(&mut logger, "Message"; smth.sendable_with(|smth: Cow<'_, str>| smth.into_owned()) );
+//! polog::info!(&logger, "Message"; str = "static str", int = 12345, float = 12.34);
+//! polog::info!(&logger, "Message"; :a custom_static_sendable_displayable);
+//! polog::info!(&logger, "Message"; :t some_string.as_str() );
+//! polog::info!(&logger, "Message"; :s % any_display_impl_type );
+//! polog::info!(&logger, "Message"; :s ? any_debug_impl_type );
+//! polog::info!(&logger, "Message"; smth.sendable_with(|smth: Cow<'_, str>| smth.into_owned()) );
 //!
-//! polog::info!(&mut logger, "Hexadecimal fraction"; value = :f("{:02x}.{:02x}", hi, lo));
+//! polog::info!(&logger, "Hexadecimal fraction"; value = :f("{:02x}.{:02x}", hi, lo));
 //!
 //! const DESCRIPTOR_REF: &polog::Descriptor =
 //!     polog::log_descriptor_ref!(polog::Level::Debug, "Raw args"; arg1, arg2, arg3);
 //! let args_as_single_tuple = (polog::Arg(arg1), polog::Arg(arg2), polog::Arg(arg3));
-//! polog::log!(&mut logger, descriptor_ref: DESCRIPTOR_REF; :r(args_as_single_tuple));
+//! polog::log!(&logger, descriptor_ref: DESCRIPTOR_REF; :r(args_as_single_tuple));
 //! ```
 //!
 //! ### Meta‑attributes
@@ -587,7 +587,7 @@
 //! #     }
 //! # }
 //! # const KEY_VALUE: &str = "key";
-//! # let mut logger = AcceptAll;
+//! # let logger = AcceptAll;
 //! # let std_print = 123;
 //! # let std_display = 123;
 //! # let std_debug = [1, 2, 3];
@@ -618,7 +618,7 @@
 //! # let (var1, var2, var3, var4) = (123, 234, 345, 456);
 //! #
 //! polog::error!(
-//!     &mut logger,
+//!     &logger,
 //!     "Oh no!";
 //!          std_print,           // Most owned stdlib types like `i32` or `&'static str`.
 //!        % std_display,         // Most owned stdlib `Display` types like `i32` or `&'static str`.
@@ -666,7 +666,7 @@
 //! #     }
 //! # }
 //! # const KEY_VALUE: &str = "key";
-//! # let mut logger = AcceptAll;
+//! # let logger = AcceptAll;
 //! # let std_print = 123;
 //! # let std_display = 123;
 //! # let std_debug = [1, 2, 3];
@@ -731,7 +731,7 @@
 //!         };
 //!         &__DESCRIPTOR
 //!     };
-//!     let logger = &mut *(&mut logger);
+//!     let logger = &mut *(&logger);
 //!     if let Some(context) = polog::LoggerExt::try_enable(logger, descriptor) {
 //!         polog::LoggerExt::log(
 //!             logger,
@@ -838,7 +838,7 @@
 //!
 //! ```rust
 //! # use polog_test_helpers::accept_all::AcceptAll;
-//! # let mut logger = AcceptAll;
+//! # let logger = AcceptAll;
 //! #
 //! use polog::TypeErasedOwningSpan;
 //!
@@ -880,35 +880,35 @@
 //! where
 //!     L: polog::Logger,
 //! {
-//!     let mut logger = polog::trace_span!(logger, "Example fn.");
-//!     polog::info!(&mut logger, "Some info 1.");
-//!     polog::warn!(&mut logger, "Some warn 1.");
+//!     let logger = polog::trace_span!(logger, "Example fn.");
+//!     polog::info!(&logger, "Some info 1.");
+//!     polog::warn!(&logger, "Some warn 1.");
 //!
-//!     sync_fn(&mut logger);
-//!     async_fn(&mut logger).await;
+//!     sync_fn(&logger);
+//!     async_fn(&logger).await;
 //!
 //!     let handle1 = std::thread::spawn({
-//!         let mut logger = logger.detach();
+//!         let logger = logger.detach();
 //!         move || {
-//!             let mut logger = polog::trace_span!(&mut logger, "Detached Sync Fn.");
-//!             sync_fn(&mut logger)
+//!             let logger = polog::trace_span!(&logger, "Detached Sync Fn.");
+//!             sync_fn(&logger)
 //!         }
 //!     });
 //!
 //!     let future1 = tokio::task::spawn({
-//!         let mut logger = logger.detach();
+//!         let logger = logger.detach();
 //!         async move {
-//!             let mut logger = polog::trace_span!(&mut logger, "Detached Async Fn.");
-//!             async_fn(&mut logger).await
+//!             let logger = polog::trace_span!(&logger, "Detached Async Fn.");
+//!             async_fn(&logger).await
 //!         }
 //!     });
 //!
-//!     let deferred = polog::deferred_trace_span!(&mut logger, "Instrumented Async Fn.");
+//!     let deferred = polog::deferred_trace_span!(&logger, "Instrumented Async Fn.");
 //!     // `poll_instrument` takes a `DeferredSpan` and materializes it as a
 //!     // `Detached` span with per-poll events on top.
 //!     let future2 = tokio::task::spawn({
 //!         use polog::PollInstrument;
-//!         (|mut logger| async move { async_fn(&mut logger).await }).poll_instrument(deferred)
+//!         (|logger| async move { async_fn(&logger).await }).poll_instrument(deferred)
 //!     });
 //!
 //!     future1.await.unwrap();
@@ -920,18 +920,18 @@
 //! where
 //!     L: polog::Logger,
 //! {
-//!     let mut logger = polog::trace_span!(logger, "Sync Fn.");
-//!     polog::info!(&mut logger, "Some info 2.");
-//!     polog::warn!(&mut logger, "Some warn 2.");
+//!     let logger = polog::trace_span!(logger, "Sync Fn.");
+//!     polog::info!(&logger, "Some info 2.");
+//!     polog::warn!(&logger, "Some warn 2.");
 //! }
 //!
 //! async fn async_fn<L>(logger: &mut L)
 //! where
 //!     L: polog::Logger,
 //! {
-//!     let mut logger = polog::trace_span!(logger, "Async Fn.");
-//!     polog::info!(&mut logger, "Some info 3.");
-//!     polog::warn!(&mut logger, "Some warn 3.");
+//!     let logger = polog::trace_span!(logger, "Async Fn.");
+//!     polog::info!(&logger, "Some info 3.");
+//!     polog::warn!(&logger, "Some warn 3.");
 //! }
 //! ```
 //!
@@ -1236,9 +1236,9 @@
 //!
 //! impl<Context> polog::SharedHandler<Context> for SameThreadLogger where Context: polog::ContextArgs {}
 //!
-//! let mut logger = SameThreadLogger;
-//! polog::info!(&mut logger, "Message"; arg1 = "value1");
-//! let span = polog::debug_span!(&mut logger, "Span"; arg2 = 123);
+//! let logger = SameThreadLogger;
+//! polog::info!(&logger, "Message"; arg1 = "value1");
+//! let span = polog::debug_span!(&logger, "Span"; arg2 = 123);
 //! drop(span);
 //! #
 //! # use polog_test_helpers::check_handler;
@@ -1403,10 +1403,10 @@
 //! #
 //! # use polog_test_helpers::check_handler;
 //! # let (sender, recv) = tokio::sync::mpsc::unbounded_channel();
-//! # let mut logger = OffThreadLogger(sender);
-//! # check_handler::check_basic_dyn_handler_fns(&mut logger);
-//! # check_handler::check_basic_handler_fns(&mut logger, None);
-//! # check_handler::check_basic_shared_handler_fns(&mut logger);
+//! # let logger = OffThreadLogger(sender);
+//! # check_handler::check_basic_dyn_handler_fns(&logger);
+//! # check_handler::check_basic_handler_fns(&logger, None);
+//! # check_handler::check_basic_shared_handler_fns(&logger);
 //! # drop(logger);
 //! # let rt = tokio::runtime::Runtime::new().unwrap();
 //! # rt.block_on(async move { async_logger_handler(recv).await });
@@ -1549,13 +1549,13 @@
 //! ```rust
 //! # #[cfg(feature = "std")] {
 //! # use polog_test_helpers::accept_all::AcceptAll;
-//! # let mut logger = AcceptAll;
+//! # let logger = AcceptAll;
 //! # let path = std::path::Path::new("foo");
 //! # let os_err = std::io::Error::new(std::io::ErrorKind::NotFound, "File not found");
-//! polog::error!(&mut logger, "Failed to read file"; ? path, reason = % os_err); // For owned args.
+//! polog::error!(&logger, "Failed to read file"; ? path, reason = % os_err); // For owned args.
 //! # let path = &std::path::Path::new("foo");
 //! # let os_err = &std::io::Error::new(std::io::ErrorKind::NotFound, "File not found");
-//! polog::error!(&mut logger, "Failed to read file"; :t ? path, reason = :t % os_err); // For local args.
+//! polog::error!(&logger, "Failed to read file"; :t ? path, reason = :t % os_err); // For local args.
 //! # }
 //! ```
 //!
@@ -1566,11 +1566,11 @@
 //! provides a **lazy formatted value** syntax:
 //! ```rust
 //! # use polog_test_helpers::accept_all::AcceptAll;
-//! # let mut logger = AcceptAll;
+//! # let logger = AcceptAll;
 //! # let high = 0x1234;
 //! # let low = 0x5678;
 //! # let frac = 0.1234;
-//! polog::error!(&mut logger, "Failed to read file"; code = :f("{:04x}{:04x}{:.8}", high, low, frac));
+//! polog::error!(&logger, "Failed to read file"; code = :f("{:04x}{:04x}{:.8}", high, low, frac));
 //! ```
 //!
 //! ## Why no global logger support?
@@ -1675,7 +1675,7 @@
 //! where
 //!     L: polog::Logger,
 //! {
-//!     let mut logger = polog::debug_span!(logger; @fn, foo, :t bar);
+//!     let logger = polog::debug_span!(logger; @fn, foo, :t bar);
 //!     // `@fn` expands to `polog::uninstantiated_fn_name!()` which produces the
 //!     // name of the current function.
 //!     // The backend logger is expected to use this name instead of omitted
@@ -1686,7 +1686,7 @@
 //! where
 //!     L: polog::Logger,
 //! {
-//!     let mut logger = polog::debug_span!(logger; @fn, foo, :t bar);
+//!     let logger = polog::debug_span!(logger; @fn, foo, :t bar);
 //!     // ...
 //! }
 //! ```
@@ -1926,7 +1926,7 @@
 //! # use core::alloc::Allocator;
 //! # use core::fmt;
 //! # use polog::TemporaryIntoSendable;
-//! # let mut logger = AcceptAll;
+//! # let logger = AcceptAll;
 //! # let my_str = "abc";
 //! # let my_alloc = std::alloc::Global;
 //! #
@@ -1946,7 +1946,7 @@
 //!     }
 //! }
 //!
-//! polog::info!(&mut logger, "..."; :t BoxedStr(my_str, my_alloc.clone()));
+//! polog::info!(&logger, "..."; :t BoxedStr(my_str, my_alloc.clone()));
 //! ```
 //!
 //! The conversion is user-defined, the framework's `Sendable` for `&str` stays

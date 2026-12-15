@@ -78,7 +78,7 @@ impl ExternalArgs for ExampleArgs {
 #[inline]
 pub fn check_external_handler_fns<H>(handler: &H)
 where
-    H: BaseHandler + ExternalHandler<()>,
+    H: ?Sized + BaseHandler + ExternalHandler<()>,
 {
     let span_id_generator = SpanIdGenerator::new();
     let span_id1 = span_id_generator.generate();

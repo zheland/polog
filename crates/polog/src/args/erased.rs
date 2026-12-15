@@ -28,7 +28,7 @@ pub struct ArgsSlot<T>(pub Option<T>);
 /// Unlike [`ArgsSlot`], `SharedArgsSlot` is not `Copy` (it holds an `Arc`),
 /// but cloning it only bumps a refcount.
 #[derive(Clone, Default)]
-pub struct SharedDisplayableArgsSlot(pub Option<SharedDisplayableArgs>);
+pub struct SharedLogArgsSlot(pub Option<SharedLogArgs>);
 
 /// The already-converted argument tuple, erased to its object-safe
 /// [`DynDisplayableArgs`] view.
@@ -39,7 +39,7 @@ pub struct SharedDisplayableArgsSlot(pub Option<SharedDisplayableArgs>);
 /// at once.
 /// Fanout clones one `Arc` per branch.
 /// An offloader holds one reference per in-flight event.
-pub type SharedDisplayableArgs = Arc<dyn 'static + Send + Sync + DynDisplayableArgs<'static>>;
+pub type SharedLogArgs = Arc<dyn 'static + Send + Sync + DynDisplayableArgs<'static>>;
 
 /// Object-safe conversion of a borrowed argument tuple into a
 /// `'static + Send + Sync` form suitable for deferred (off-thread) formatting.
@@ -52,14 +52,22 @@ pub type SharedDisplayableArgs = Arc<dyn 'static + Send + Sync + DynDisplayableA
 ///   no-op aside from moving the `Arc` out.
 ///
 /// Handlers that format the arguments in place never call this method.
-pub trait TakeSharedDisplayableArgs<'a>: private::Sealed {
+pub trait TakeSharedLogArgs<'a>: private::Sealed {
     /// Takes the tuple into an `Arc`-shared sendable form.
     ///
-    /// Fanout middleware clones the returned `Arc` per branch; an offloader
-    /// sends it as-is to the worker.
+    /// Fanout middleware clones the returned `Arc` per branch.
+    /// An offloader sends it as-is to the worker.
     #[cfg(feature = "alloc")]
     #[must_use]
-    fn take_shared_displayable_args(&mut self) -> SharedDisplayableArgsSlot;
+    fn take_shared_displayable_args(&mut self) -> SharedLogArgsSlot;
+
+    /// Tries to cast the tuple as an `Arc`-shared sendable form.
+    ///
+    /// Returns `None` if the arguments are not yet in the shared form.
+    /// Returns `Some(args)` if the arguments are already in the shared form.
+    #[cfg(feature = "alloc")]
+    #[must_use]
+    fn try_as_shared_displayable_args(&self) -> &SharedLogArgsSlot;
 }
 
 impl<T> Args for ArgsSlot<T>
@@ -99,7 +107,7 @@ where
     }
 }
 
-impl Args for SharedDisplayableArgsSlot {
+impl Args for SharedLogArgsSlot {
     #[inline]
     fn num_args(&self) -> usize {
         self.0.as_ref().map_or(0, Args::num_args)
@@ -143,7 +151,7 @@ where
     }
 }
 
-impl<'a> DynArgs<dyn 'a + Display> for SharedDisplayableArgsSlot {
+impl<'a> DynArgs<dyn 'a + Display> for SharedLogArgsSlot {
     #[inline]
     fn nth_dyn(&self, index: usize) -> Option<&(dyn 'a + Display)> {
         self.0
@@ -168,7 +176,7 @@ where
     }
 }
 
-impl DynDisplayableArgs<'_> for SharedDisplayableArgsSlot {
+impl DynDisplayableArgs<'_> for SharedLogArgsSlot {
     #[inline]
     fn dyn_display_fmt_nth(
         &self,
@@ -181,34 +189,46 @@ impl DynDisplayableArgs<'_> for SharedDisplayableArgsSlot {
     }
 }
 
-impl<'a, T> TakeSharedDisplayableArgs<'a> for ArgsSlot<T>
+impl<'a, T> TakeSharedLogArgs<'a> for ArgsSlot<T>
 where
     T: 'a + DynDisplayableArgs<'a> + IntoSendable,
     T::Sendable: DynDisplayableArgs<'static>,
 {
     #[cfg(feature = "alloc")]
     #[inline]
-    fn take_shared_displayable_args(&mut self) -> SharedDisplayableArgsSlot {
-        SharedDisplayableArgsSlot(self.0.take().map(
+    fn take_shared_displayable_args(&mut self) -> SharedLogArgsSlot {
+        SharedLogArgsSlot(self.0.take().map(
             |value| -> Arc<dyn 'static + Send + Sync + DynDisplayableArgs<'static>> {
                 Arc::new(value.into_sendable())
             },
         ))
     }
-}
 
-impl TakeSharedDisplayableArgs<'_> for SharedDisplayableArgsSlot {
     #[cfg(feature = "alloc")]
     #[inline]
-    fn take_shared_displayable_args(&mut self) -> SharedDisplayableArgsSlot {
+    fn try_as_shared_displayable_args(&self) -> &SharedLogArgsSlot {
+        &SharedLogArgsSlot(None)
+    }
+}
+
+impl TakeSharedLogArgs<'_> for SharedLogArgsSlot {
+    #[cfg(feature = "alloc")]
+    #[inline]
+    fn take_shared_displayable_args(&mut self) -> SharedLogArgsSlot {
         Self(self.0.take())
+    }
+
+    #[cfg(feature = "alloc")]
+    #[inline]
+    fn try_as_shared_displayable_args(&self) -> &SharedLogArgsSlot {
+        self
     }
 }
 
 impl<T> private::Sealed for ArgsSlot<T> {}
-impl private::Sealed for SharedDisplayableArgsSlot {}
+impl private::Sealed for SharedLogArgsSlot {}
 
-impl fmt::Debug for SharedDisplayableArgsSlot {
+impl fmt::Debug for SharedLogArgsSlot {
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         struct Fmt<'a>(&'a (dyn 'static + Send + Sync + DynDisplayableArgs<'static>));

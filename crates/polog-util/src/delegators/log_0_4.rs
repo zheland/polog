@@ -158,6 +158,11 @@ where
     L: log::Log,
 {
     #[inline]
+    fn is_enabled(&self, descriptor: &'static Descriptor) -> bool {
+        is_enabled(&self.handler, descriptor)
+    }
+
+    #[inline]
     fn flush_blocking(&self) {
         self.handler.flush();
     }
@@ -173,11 +178,6 @@ where
     L: log::Log,
     Context: ContextArgs,
 {
-    #[inline]
-    fn is_enabled(&self, descriptor: &'static Descriptor, _context: &Context) -> bool {
-        is_enabled(&self.handler, descriptor)
-    }
-
     #[inline]
     fn log(
         &self,
@@ -729,20 +729,20 @@ mod tests {
     }
 
     fn test_log_basic(tracker: &Tracker) {
-        let mut logger = Logger::new_concrete(ViaLog {
+        let logger = Logger::new_concrete(ViaLog {
             handler: log_0_4::logger(),
             flags: ViaLogFlags::all(),
         });
 
         // Test: `Handler::log`.
-        polog::info!(&mut logger, "Message");
+        polog::info!(&logger, "Message");
         assert_eq!(
             tracker.take_events(),
             [Event::Enabled, Event::Log("Message".to_owned(), vec![])]
         );
 
         // Test: `Handler::log` with arguments.
-        polog::info!(&mut logger, "With args"; foo = 1, bar = 2);
+        polog::info!(&logger, "With args"; foo = 1, bar = 2);
         assert_eq!(
             tracker.take_events(),
             [
@@ -758,14 +758,14 @@ mod tests {
         );
 
         // Test: `BaseHandler::generate_span_id` and `Handler::enter_span`.
-        let mut span = polog::info_span!(&mut logger, "Span");
+        let span = polog::info_span!(&logger, "Span");
         assert_eq!(
             tracker.take_events(),
             [Event::Enabled, Event::Log("Span".to_owned(), vec![])]
         );
 
         // Test: `Handler::log` inside a span.
-        polog::info!(&mut span, "Inside");
+        polog::info!(&span, "Inside");
         assert_eq!(
             tracker.take_events(),
             [Event::Enabled, Event::Log("Inside".to_owned(), vec![])]
@@ -788,7 +788,7 @@ mod tests {
     fn test_log_fanout(tracker: &Tracker) {
         use crate::Fanout2;
 
-        let mut logger = Logger::new_concrete(Fanout2::new((
+        let logger = Logger::new_concrete(Fanout2::new((
             ViaLog {
                 handler: log_0_4::logger(),
                 flags: ViaLogFlags::all(),
@@ -800,7 +800,7 @@ mod tests {
         )));
 
         // Test: `Handler::log_static`.
-        polog::info!(&mut logger, "Message");
+        polog::info!(&logger, "Message");
         assert_eq!(
             tracker.take_events(),
             [
@@ -813,7 +813,7 @@ mod tests {
 
         // Test: `BaseHandler::generate_span_id` and
         // `Handler::enter_span_static`.
-        let span = polog::info_span!(&mut logger, "Span");
+        let span = polog::info_span!(&logger, "Span");
         assert_eq!(
             tracker.take_events(),
             [
@@ -834,12 +834,12 @@ mod tests {
 
     #[expect(clippy::unwrap_used, reason = "okay in tests")]
     async fn test_log_async(tracker: &Tracker) {
-        let mut logger = Logger::new(ViaLog {
+        let logger = Logger::new(ViaLog {
             handler: log_0_4::logger(),
             flags: ViaLogFlags::all(),
         });
 
-        let deferred = polog::info_span!(&mut logger, "Polled");
+        let deferred = polog::info_span!(&logger, "Polled");
         let task = tokio::task::spawn(example_async_fn.poll_instrument(deferred));
         task.await.unwrap();
 
@@ -862,9 +862,9 @@ mod tests {
         );
     }
 
-    async fn example_async_fn(mut logger: Logger) {
-        polog::info!(&mut logger, "Some warn!"; 3 * 4);
+    async fn example_async_fn(logger: Logger) {
+        polog::info!(&logger, "Some warn!"; 3 * 4);
         tokio::task::yield_now().await;
-        polog::info!(&mut logger, "Another warn!"; 4 * 5);
+        polog::info!(&logger, "Another warn!"; 4 * 5);
     }
 }

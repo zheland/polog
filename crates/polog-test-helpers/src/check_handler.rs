@@ -5,7 +5,7 @@ use polog::{
 #[inline]
 pub fn check_basic_handler_fns<H>(handler: &H)
 where
-    H: ?Sized + 'static + Send + Sync + Handler<()>,
+    H: ?Sized + Handler<()>,
 {
     const PANIC_DESC: &Descriptor = log_descriptor_ref!(Level::Fatal, "Message");
 
@@ -27,7 +27,7 @@ where
     let span_id2 = span_id_generator.generate();
     assert_ne!(span_id1, span_id2);
 
-    let _: bool = handler.is_enabled(INFO_DESC, &());
+    let _: bool = handler.is_enabled(INFO_DESC);
     handler.log(
         INFO_DESC,
         &mut ArgsSlot(Some((Arg(123), Arg(456)))),

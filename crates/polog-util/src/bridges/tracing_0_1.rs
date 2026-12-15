@@ -35,7 +35,7 @@ thread_local! {
 #[derive(Debug)]
 pub struct TracingBridge<H>
 where
-    H: 'static + Send + Sync + Handler<()>,
+    H: ?Sized + 'static + Send + Sync + Handler<()>,
 {
     /// The `polog` backend to forward to.
     logger: Logger<H>,
@@ -46,7 +46,7 @@ where
 
 impl<H> TracingBridge<H>
 where
-    H: 'static + Send + Sync + Handler<()>,
+    H: ?Sized + 'static + Send + Sync + Handler<()>,
 {
     /// Creates a new bridge from `tracing` 0.1.x to `polog`.
     #[inline]
@@ -91,7 +91,7 @@ where
     #[inline]
     pub fn try_install_global(self) -> Result<(), tracing_0_1::subscriber::SetGlobalDefaultError>
     where
-        H: 'static + Send + Sync + Handler<()> + ExternalHandler<()>,
+        H: ExternalHandler<()>,
     {
         tracing_0_1::subscriber::set_global_default(self)
     }
@@ -146,7 +146,7 @@ struct EnterFrame {
 
 impl<H> tracing_0_1::Subscriber for TracingBridge<H>
 where
-    H: 'static + Send + Sync + Handler<()> + ExternalHandler<()>,
+    H: ?Sized + 'static + Send + Sync + Handler<()> + ExternalHandler<()>,
 {
     #[inline]
     fn register_callsite(

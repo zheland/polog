@@ -24,14 +24,14 @@ fn test_either() {
     let tracker = Tracker::default();
 
     let handler: Either<Discard, Discard> = Either::Left(Discard);
-    let mut logger = Logger::new_concrete(handler);
+    let logger = Logger::new_concrete(handler);
 
     polog::info!(&logger, "Message");
     let span = polog::info_span!(&logger, "Span");
     drop(span);
 
     let handler: Either<Tracker, Discard> = Either::Left(tracker.clone());
-    let mut logger = Logger::new_concrete(handler);
+    let logger = Logger::new_concrete(handler);
 
     polog::info!(&logger, "Message");
     let span = polog::info_span!(&logger, "Span");

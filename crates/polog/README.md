@@ -38,7 +38,7 @@ heterogeneous tuple of key‑value arguments to the handler as a
 [`&mut dyn DynLogArgs`].
 A same‑thread handler formats those arguments directly.
 An off‑thread handler converts them into a `'static + Send + Sync` form via
-[`TakeSharedDisplayableArgs`] and defers formatting until the event is
+[`TakeSharedLogArgs`] and defers formatting until the event is
 consumed.
 
 
@@ -114,18 +114,18 @@ async fn do_smth(logger: &polog::Logger) {
     let handle1 = std::thread::spawn({
         // `.detached()` clones the handler and captures the current `SpanId`
         // without emitting any span events.
-        let mut logger = logger.detached();
+        let logger = logger.detached();
         move || {
-            let mut logger = polog::info_span!(&mut logger, "Thread"; ? param1, param2);
-            some_func(param1, param2, &mut logger)
+            let logger = polog::info_span!(&logger, "Thread"; ? param1, param2);
+            some_func(param1, param2, &logger)
         }
     });
 
     let future1 = tokio::task::spawn({
-        let mut logger = logger.detached();
+        let logger = logger.detached();
         async move {
-            let mut logger = polog::info_span!(&mut logger, "Task 1"; ? param1, param2);
-            some_async_func1(param1, param2, &mut logger).await
+            let logger = polog::info_span!(&logger, "Task 1"; ? param1, param2);
+            some_async_func1(param1, param2, &logger).await
         }
     });
 
@@ -192,7 +192,7 @@ Table of the approximately closest concepts in log‑related crates:
 | `Descriptor` | `log::Metadata` / `log::Record` | `tracing::Metadata` / `tracing::Event` | `slog::RecordStatic` / `slog::Record` |
 | `DynLogArgs` / `Arg` / `Args` | `log::kv::Value` / `log::kv::Source` | `tracing::field::Value` / `ValueSet` | `slog::Value` / `slog::KV` |
 | `ContextArgs` | — | — | — |
-| `ArgsSlot` / `SharedDisplayableArgsSlot` | — | — | — |
+| `ArgsSlot` / `SharedLogArgsSlot` | — | — | — |
 | `PollInstrumented` | — | `tracing::Instrumented<F>` | — |
 | `SpanId` | — | `tracing::span::Id` | — |
 
@@ -264,9 +264,9 @@ Primary traits:
 - [`IntoSendable`]: A trait to convert a value into sendable static form.
 - [`DynLogArgs<'a>`]: A trait for heterogeneous tuples used for log
   arguments. Subtrait of `DynDisplayableArgs<'a>` and
-  `TakeSharedDisplayableArgs<'a>`.
-- [`TakeSharedDisplayableArgs<'a>`]: Conversion of an args slot into a
-  `SharedDisplayableArgsSlot`. Sealed.
+  `TakeSharedLogArgs<'a>`.
+- [`TakeSharedLogArgs<'a>`]: Conversion of an args slot into a
+  `SharedLogArgsSlot`. Sealed.
 - [`ContextArgs`]: A trait for heterogeneous tuples that is used for log
   context. Implemented for `'static + Send + Sync +
   DebuggableArgsBuilder<'static>`.
@@ -288,7 +288,7 @@ Primary structs:
   `Detached` span.
 - [`ArgsSlot`]: An `Option`-like slot holding a heterogeneous argument
   tuple (local, unconverted).
-- [`SharedDisplayableArgsSlot`]: An `Option`-like slot holding arguments
+- [`SharedLogArgsSlot`]: An `Option`-like slot holding arguments
   already converted to a `'static + Send + Sync` form.
 - [`SpanId`]: The unique span identifier managed by the logger handler.
 - [`SpanIdGenerator`]: A thread‑safe generator of [`SpanId`] values.
@@ -320,7 +320,7 @@ See the [API Cheat Sheet](#api-cheat-sheet) for the full list.
 The generic macros `log!`, `span!`, `deferred_span!` accept an optional
 `:dyn` modifier before the level:
 ```rust
-polog::log!(&mut logger, :dyn level, "Message"; arg);
+polog::log!(&logger, :dyn level, "Message"; arg);
 ```
 
 Without `:dyn`, the level must be a constant expression, and a single static
@@ -365,7 +365,7 @@ Examples:
 
 ```rust
 polog::info!(
-    &mut logger,
+    &logger,
     "Message";
     @fn,                // key = "@fn", meta-attributes won't be displayed
     foo,                // key = "foo"
@@ -426,19 +426,19 @@ releases.
 Examples:
 
 ```rust
-polog::info!(&mut logger, "Message"; str = "static str", int = 12345, float = 12.34);
-polog::info!(&mut logger, "Message"; :a custom_static_sendable_displayable);
-polog::info!(&mut logger, "Message"; :t some_string.as_str() );
-polog::info!(&mut logger, "Message"; :s % any_display_impl_type );
-polog::info!(&mut logger, "Message"; :s ? any_debug_impl_type );
-polog::info!(&mut logger, "Message"; smth.sendable_with(|smth: Cow<'_, str>| smth.into_owned()) );
+polog::info!(&logger, "Message"; str = "static str", int = 12345, float = 12.34);
+polog::info!(&logger, "Message"; :a custom_static_sendable_displayable);
+polog::info!(&logger, "Message"; :t some_string.as_str() );
+polog::info!(&logger, "Message"; :s % any_display_impl_type );
+polog::info!(&logger, "Message"; :s ? any_debug_impl_type );
+polog::info!(&logger, "Message"; smth.sendable_with(|smth: Cow<'_, str>| smth.into_owned()) );
 
-polog::info!(&mut logger, "Hexadecimal fraction"; value = :f("{:02x}.{:02x}", hi, lo));
+polog::info!(&logger, "Hexadecimal fraction"; value = :f("{:02x}.{:02x}", hi, lo));
 
 const DESCRIPTOR_REF: &polog::Descriptor =
     polog::log_descriptor_ref!(polog::Level::Debug, "Raw args"; arg1, arg2, arg3);
 let args_as_single_tuple = (polog::Arg(arg1), polog::Arg(arg2), polog::Arg(arg3));
-polog::log!(&mut logger, descriptor_ref: DESCRIPTOR_REF; :r(args_as_single_tuple));
+polog::log!(&logger, descriptor_ref: DESCRIPTOR_REF; :r(args_as_single_tuple));
 ```
 
 #### Meta‑attributes
@@ -652,7 +652,7 @@ Example with `polog`:
 use polog::LoggerExt;
 
 async fn example(logger: &polog::Logger) {
-    let mut logger = polog::trace_span!(logger, "Example fn.");
+    let logger = polog::trace_span!(logger, "Example fn.");
     polog::info!(&logger, "Some info 1.");
     polog::warn!(&logger, "Some warn 1.");
 
@@ -660,17 +660,17 @@ async fn example(logger: &polog::Logger) {
     async_fn(&logger).await;
 
     let handle1 = std::thread::spawn({
-        let mut logger = logger.detached();
+        let logger = logger.detached();
         move || {
-            let mut logger = polog::trace_span!(&logger, "Detached Sync Fn.");
+            let logger = polog::trace_span!(&logger, "Detached Sync Fn.");
             sync_fn(&logger)
         }
     });
 
     let future1 = tokio::task::spawn({
-        let mut logger = logger.detached();
+        let logger = logger.detached();
         async move {
-            let mut logger = polog::trace_span!(&logger, "Detached Async Fn.");
+            let logger = polog::trace_span!(&logger, "Detached Async Fn.");
             async_fn(&logger).await
         }
     });
@@ -680,7 +680,7 @@ async fn example(logger: &polog::Logger) {
     // `Detached` span with per-poll events on top.
     let future2 = tokio::task::spawn({
         use polog::PollInstrument;
-        (|mut logger| async move { async_fn(&logger).await }).poll_instrument(span)
+        (|logger| async move { async_fn(&logger).await }).poll_instrument(span)
     });
 
     future1.await.unwrap();
@@ -689,15 +689,15 @@ async fn example(logger: &polog::Logger) {
 }
 
 fn sync_fn(logger: &polog::Logger) {
-    let mut logger = polog::trace_span!(logger, "Sync Fn.");
-    polog::info!(&mut logger, "Some info 2.");
-    polog::warn!(&mut logger, "Some warn 2.");
+    let logger = polog::trace_span!(logger, "Sync Fn.");
+    polog::info!(&logger, "Some info 2.");
+    polog::warn!(&logger, "Some warn 2.");
 }
 
 async fn async_fn(logger: &polog::Logger) {
-    let mut logger = polog::trace_span!(logger, "Async Fn.");
-    polog::info!(&mut logger, "Some info 3.");
-    polog::warn!(&mut logger, "Some warn 3.");
+    let logger = polog::trace_span!(logger, "Async Fn.");
+    polog::info!(&logger, "Some info 3.");
+    polog::warn!(&logger, "Some warn 3.");
 }
 ```
 
@@ -778,17 +778,17 @@ A log event's arguments pass through three forms:
 |:--:|:--:|:--:|
 | Caller (input) | `ArgsSlot<A>` where `A: DynLogArgs<'a>` | Constructed by the macro |
 | Handler input | `&mut dyn DynLogArgs<'_>` | `Handler::log` / `enter_span` |
-| Converted (shared) | `SharedDisplayableArgsSlot` | After `take_shared_displayable_args` |
+| Converted (shared) | `SharedLogArgsSlot` | After `take_shared_displayable_args` |
 | Converted inner | `Arc<dyn 'static + Send + Sync + DynDisplayableArgs<'static>>` | Payload of the slot |
 
 Two properties matter for correct composition:
-- `TakeSharedDisplayableArgs::take_shared_displayable_args()` consumes the
+- `TakeSharedLogArgs::take_shared_displayable_args()` consumes the
   tuple on an `ArgsSlot`. Calling it again leaves the slot empty. Middleware
   that dispatches the same event to more than one branch converts once and
   clones the resulting slot (a single `Arc` refcount bump) per branch.
 - The `Arc<dyn 'static + Send + Sync + DynDisplayableArgs<'static>>` payload
   is what lets a converted tuple reach an off‑thread worker without
-  re‑conversion. Taking from a `SharedDisplayableArgsSlot` is a no‑op aside
+  re‑conversion. Taking from a `SharedLogArgsSlot` is a no‑op aside
   from moving the `Arc` out.
 
 ### Context args
@@ -826,8 +826,9 @@ use polog::{BaseHandler, Descriptor, Handler, SpanId};
 pub struct SameThreadHandler;
 
 impl polog::BaseHandler for SameThreadHandler {
-    fn generate_span_id(&self) -> SpanId {
-        SPAN_ID_GENERATOR.generate()
+    #[inline]
+    fn is_enabled(&self, descriptor: &'static Descriptor, _: &Context) -> bool {
+        descriptor.level <= polog::Level::Info
     }
 
     fn flush_blocking(&mut self) {}
@@ -841,11 +842,6 @@ where
 
 
 impl SameThreadHandler {
-    #[inline]
-    fn is_enabled(&self, descriptor: &'static Descriptor, _: &Context) -> bool {
-        descriptor.level <= polog::Level::Info
-    }
-
     #[inline]
     fn log(
         &self,
@@ -903,9 +899,9 @@ impl SameThreadHandler {
     }
 }
 
-let mut logger = polog::Logger::new(SameThreadHandler);
-polog::info!(&mut logger, "Message"; arg1 = "value1");
-let span = polog::debug_span!(&mut logger, "Span"; arg2 = 123);
+let logger = polog::Logger::new(SameThreadHandler);
+polog::info!(&logger, "Message"; arg1 = "value1");
+let span = polog::debug_span!(&logger, "Span"; arg2 = 123);
 drop(span);
 ```
 
@@ -913,18 +909,23 @@ Off‑thread logger:
 ```rust
 use std::io::{self, Write};
 
-use polog::{BaseHandler, Descriptor, Handler, SharedDisplayableArgs, SpanId};
+use polog::{BaseHandler, Descriptor, Handler, SharedLogArgs, SpanId};
 
 #[derive(Clone, Debug)]
 pub struct OffThreadLogger(
     tokio::sync::mpsc::UnboundedSender<(
         &'static Descriptor,
-        SharedDisplayableArgs,
+        SharedLogArgs,
         Option<SpanId>,
     )>,
 );
 
 impl polog::BaseHandler for OffThreadLogger {
+    #[inline]
+    fn is_enabled(&self, descriptor: &'static Descriptor, _: &Context) -> bool {
+        descriptor.level <= polog::Level::Info
+    }
+
     fn flush_blocking(&mut self) {}
     fn flush_on_panic(&mut self) {}
 }
@@ -933,11 +934,6 @@ impl<Context> polog::DynHandler<Context> for OffThreadLogger
 where
     Context: polog::ContextArgs,
 {
-    #[inline]
-    fn is_enabled(&self, descriptor: &'static Descriptor, _: &Context) -> bool {
-        descriptor.level <= polog::Level::Info
-    }
-
     #[inline]
     fn log(
         &self,
@@ -988,7 +984,7 @@ where
 async fn off_thread_worker(
     mut events: tokio::sync::mpsc::UnboundedReceiver<(
         &'static Descriptor,
-        SharedDisplayableArgs,
+        SharedLogArgs,
         Option<SpanId>,
     )>,
 ) {
@@ -1136,8 +1132,8 @@ While convenient, that syntax comes with hidden costs:
 This library deliberately makes that style **hard** to use, steering you
 toward explicit **key‑value** arguments:
 ```rust
-polog::error!(&mut logger, "Failed to read file"; ? path, reason = % os_err); // For owned args.
-polog::error!(&mut logger, "Failed to read file"; :t ? path, reason = :t % os_err); // For local args.
+polog::error!(&logger, "Failed to read file"; ? path, reason = % os_err); // For owned args.
+polog::error!(&logger, "Failed to read file"; :t ? path, reason = :t % os_err); // For local args.
 ```
 
 Key‑value logging keeps the log site lightweight, defers all formatting
@@ -1146,7 +1142,7 @@ to the logger, and preserves structured data for downstream consumers.
 For cases where you truly need a Rust‑like formatting, the library
 provides a **lazy formatted value** syntax:
 ```rust
-polog::error!(&mut logger, "Failed to read file"; code = :f("{:04x}{:04x}{:.8}", high, low, frac));
+polog::error!(&logger, "Failed to read file"; code = :f("{:04x}{:04x}{:.8}", high, low, frac));
 ```
 
 ### Why no global logger support?
@@ -1198,7 +1194,7 @@ The recommended workaround is a single explicit span at the top of the body:
 
 ```rust
 fn do_smth<L>(logger: &polog::Logger, foo: u32, bar: &str) {
-    let mut logger = polog::debug_span!(logger; @fn, foo, :t bar);
+    let logger = polog::debug_span!(logger; @fn, foo, :t bar);
     // `@fn` expands to `polog::uninstantiated_fn_name!()` which produces the
     // name of the current function.
     // The backend logger is expected to use this name instead of omitted
@@ -1206,7 +1202,7 @@ fn do_smth<L>(logger: &polog::Logger, foo: u32, bar: &str) {
 }
 
 async fn do_smth_async<L>(logger: &polog::Logger, foo: u32, bar: &str) {
-    let mut logger = polog::debug_span!(logger; @fn, foo, :t bar);
+    let logger = polog::debug_span!(logger; @fn, foo, :t bar);
     // ...
 }
 ```
@@ -1442,7 +1438,7 @@ impl<A: Allocator> fmt::Display for BoxedStr<'_, A> {
     }
 }
 
-polog::info!(&mut logger, "..."; :t BoxedStr(my_str, my_alloc.clone()));
+polog::info!(&logger, "..."; :t BoxedStr(my_str, my_alloc.clone()));
 ```
 
 The conversion is user-defined, the framework's `Sendable` for `&str` stays
@@ -1647,10 +1643,10 @@ additional terms or conditions.
 [`DynArgs<T>`]: https://docs.rs/polog/latest/polog/trait.DynArgs.html
 [`DynLogArgs`]: https://docs.rs/polog/latest/polog/trait.DynLogArgs.html
 [`DynDisplayableArgs`]: https://docs.rs/polog/latest/polog/trait.DynDisplayableArgs.html
-[`TakeSharedDisplayableArgs`]: https://docs.rs/polog/latest/polog/trait.TakeSharedDisplayableArgs.html
+[`TakeSharedLogArgs`]: https://docs.rs/polog/latest/polog/trait.TakeSharedLogArgs.html
 [`ArgsSlot`]: https://docs.rs/polog/latest/polog/struct.ArgsSlot.html
-[`SharedDisplayableArgsSlot`]: https://docs.rs/polog/latest/polog/struct.SharedDisplayableArgsSlot.html
-[`SharedDisplayableArgs`]: https://docs.rs/polog/latest/polog/type.SharedDisplayableArgs.html
+[`SharedLogArgsSlot`]: https://docs.rs/polog/latest/polog/struct.SharedLogArgsSlot.html
+[`SharedLogArgs`]: https://docs.rs/polog/latest/polog/type.SharedLogArgs.html
 [`ContextArgs`]: https://docs.rs/polog/latest/polog/trait.ContextArgs.html
 [`IntoSendable`]: https://docs.rs/polog/latest/polog/trait.IntoSendable.html
 [`DisplayableMixedArgs<'a>`]: https://docs.rs/polog/latest/polog/trait.DisplayableMixedArgs.html

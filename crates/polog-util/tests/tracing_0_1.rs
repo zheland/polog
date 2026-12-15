@@ -17,12 +17,12 @@ fn test_tracing_global() {
         .try_install_global()
         .unwrap();
 
-    let mut logger = Logger::new_concrete(tracing_0_1::dispatcher::get_default(|dispatch| {
+    let logger = Logger::new_concrete(tracing_0_1::dispatcher::get_default(|dispatch| {
         ViaTracing::new(dispatch.clone())
     }));
 
     for _ in 0..2 {
-        polog::info!(&mut logger, "Info"; key = "value");
+        polog::info!(&logger, "Info"; key = "value");
     }
     assert_eq!(
         tracker.take_details(),
@@ -39,7 +39,7 @@ fn test_tracing_global() {
     );
 
     for _ in 0..2 {
-        let span = polog::info_span!(&mut logger, "Span"; key = "value");
+        let span = polog::info_span!(&logger, "Span"; key = "value");
         drop(span);
     }
     assert_eq!(

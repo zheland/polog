@@ -16,13 +16,13 @@
 /// # Examples
 ///
 /// ```rust
-/// let mut logger = polog::Discard;
-/// polog::fatal_assert!(1 < 2, &mut logger);
+/// let logger = polog::Discard;
+/// polog::fatal_assert!(1 < 2, &logger);
 /// ```
 ///
 /// ```rust,should_panic
-/// let mut logger = polog::Discard;
-/// polog::fatal_assert!(1 > 2, &mut logger);
+/// let logger = polog::Discard;
+/// polog::fatal_assert!(1 > 2, &logger);
 /// ```
 ///
 /// [`log!`]: crate::log!
@@ -51,8 +51,8 @@ macro_rules! fatal_assert {
 /// # Examples
 ///
 /// ```rust
-/// let mut logger = polog::Discard;
-/// polog::bug_assert!(1 < 2, &mut logger);
+/// let logger = polog::Discard;
+/// polog::bug_assert!(1 < 2, &logger);
 /// ```
 ///
 /// [`log!`]: crate::log!
@@ -82,13 +82,13 @@ macro_rules! bug_assert {
 /// # Examples
 ///
 /// ```rust
-/// let mut logger = polog::Discard;
-/// polog::fatal_assert_eq!(1 + 2, 3, &mut logger);
+/// let logger = polog::Discard;
+/// polog::fatal_assert_eq!(1 + 2, 3, &logger);
 /// ```
 ///
 /// ```rust,should_panic
-/// let mut logger = polog::Discard;
-/// polog::fatal_assert_eq!(1 + 2, 4, &mut logger);
+/// let logger = polog::Discard;
+/// polog::fatal_assert_eq!(1 + 2, 4, &logger);
 /// ```
 ///
 /// [`log!`]: crate::log!
@@ -118,8 +118,8 @@ macro_rules! fatal_assert_eq {
 /// # Examples
 ///
 /// ```rust
-/// let mut logger = polog::Discard;
-/// polog::bug_assert_eq!(1 + 2, 3, &mut logger);
+/// let logger = polog::Discard;
+/// polog::bug_assert_eq!(1 + 2, 3, &logger);
 /// ```
 ///
 /// [`log!`]: crate::log!
@@ -150,13 +150,13 @@ macro_rules! bug_assert_eq {
 /// # Examples
 ///
 /// ```rust
-/// let mut logger = polog::Discard;
-/// polog::fatal_assert_ne!(1 + 2, 4, &mut logger);
+/// let logger = polog::Discard;
+/// polog::fatal_assert_ne!(1 + 2, 4, &logger);
 /// ```
 ///
 /// ```rust,should_panic
-/// let mut logger = polog::Discard;
-/// polog::fatal_assert_ne!(1 + 2, 3, &mut logger);
+/// let logger = polog::Discard;
+/// polog::fatal_assert_ne!(1 + 2, 3, &logger);
 /// ```
 ///
 /// [`log!`]: crate::log!
@@ -187,8 +187,8 @@ macro_rules! fatal_assert_ne {
 /// # Examples
 ///
 /// ```rust
-/// let mut logger = polog::Discard;
-/// polog::bug_assert_ne!(1 + 2, 4, &mut logger);
+/// let logger = polog::Discard;
+/// polog::bug_assert_ne!(1 + 2, 4, &logger);
 /// ```
 ///
 /// [`log!`]: crate::log!

@@ -8,6 +8,14 @@ where
     H2: BaseHandler,
 {
     #[inline]
+    fn is_enabled(&self, descriptor: &'static Descriptor) -> bool {
+        match self {
+            Self::Left(handler) => H1::is_enabled(handler, descriptor),
+            Self::Right(handler) => H2::is_enabled(handler, descriptor),
+        }
+    }
+
+    #[inline]
     fn flush_blocking(&self) {
         match self {
             Self::Left(handler) => H1::flush_blocking(handler),
@@ -50,14 +58,6 @@ where
     H2: Handler<Context>,
     Context: ContextArgs,
 {
-    #[inline]
-    fn is_enabled(&self, descriptor: &'static Descriptor, context: &Context) -> bool {
-        match self {
-            Self::Left(handler) => H1::is_enabled(handler, descriptor, context),
-            Self::Right(handler) => H2::is_enabled(handler, descriptor, context),
-        }
-    }
-
     #[inline]
     fn log(
         &self,

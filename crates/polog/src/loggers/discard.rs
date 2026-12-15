@@ -18,6 +18,11 @@ pub struct Discard;
 
 impl BaseHandler for Discard {
     #[inline]
+    fn is_enabled(&self, _descriptor: &'static Descriptor) -> bool {
+        false
+    }
+
+    #[inline]
     fn flush_blocking(&self) {}
 
     #[inline]
@@ -28,11 +33,6 @@ impl<Context> Handler<Context> for Discard
 where
     Context: ContextArgs,
 {
-    #[inline]
-    fn is_enabled(&self, _descriptor: &'static Descriptor, _context: &Context) -> bool {
-        false
-    }
-
     #[inline]
     fn log(
         &self,

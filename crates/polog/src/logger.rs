@@ -207,7 +207,7 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
     #[must_use]
     pub fn is_enabled(&self, descriptor: &'static Descriptor) -> bool {
         #[cfg(feature = "alloc")]
-        let is_enabled = self.shared.handler.is_enabled(descriptor, &());
+        let is_enabled = self.shared.handler.is_enabled(descriptor);
         #[cfg(not(feature = "alloc"))]
         let is_enabled = false;
 
@@ -310,6 +310,23 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
                 id: None,
             },
         }
+    }
+
+    /// Forgets the span, preventing its exit event from being emitted when
+    /// dropped.
+    ///
+    /// `forget` is safe, analogous to [`core::mem::forget`]: it cannot cause
+    /// undefined behavior or violate Rust's memory safety guarantees.
+    /// But it prevents a cleanup step that would normally happen — here, the
+    /// span's exit event — and leaves the affected bookkeeping in place.
+    /// A backend that tracks open spans by [`SpanId`] retains the span as
+    /// active indefinitely, leaking in long-running processes.
+    ///
+    /// Use `forget` only when its effect on the backend's view of the span tree
+    /// is deliberate.
+    #[inline]
+    pub const fn forget(&mut self) {
+        self.span.descriptor = None;
     }
 
     /// Flushes any buffered records.

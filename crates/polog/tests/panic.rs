@@ -58,6 +58,11 @@ impl PanicHandler {
 
 impl polog::BaseHandler for PanicHandler {
     #[inline]
+    fn is_enabled(&self, _descriptor: &'static Descriptor) -> bool {
+        true
+    }
+
+    #[inline]
     fn flush_blocking(&self) {}
 
     #[inline]
@@ -78,11 +83,6 @@ impl<Context> Handler<Context> for PanicHandler
 where
     Context: ContextArgs,
 {
-    #[inline]
-    fn is_enabled(&self, _descriptor: &'static Descriptor, _context: &Context) -> bool {
-        true
-    }
-
     #[inline]
     fn log(
         &self,

@@ -20,14 +20,14 @@ use crate::{
 #[derive(Debug)]
 pub struct SlogBridge<H>
 where
-    H: 'static + Send + Sync + Handler<()>,
+    H: ?Sized + 'static + Send + Sync + Handler<()>,
 {
     logger: Logger<H>,
 }
 
 impl<H> SlogBridge<H>
 where
-    H: 'static + Send + Sync + Handler<()>,
+    H: ?Sized + 'static + Send + Sync + Handler<()>,
 {
     /// Creates a new bridge from `slog` 2.x to `polog`.
     #[inline]
@@ -64,7 +64,7 @@ where
     #[inline]
     pub fn into_slog_logger(self) -> slog_2::Logger
     where
-        H: 'static + Send + Sync + Handler<()> + ExternalHandler<()>,
+        H: ExternalHandler<()>,
     {
         slog_2::Logger::root(self, slog_2::o!())
     }
@@ -72,7 +72,7 @@ where
 
 impl<H> slog_2::Drain for SlogBridge<H>
 where
-    H: Send + Sync + Handler<()> + ExternalHandler<()>,
+    H: ?Sized + Send + Sync + Handler<()> + ExternalHandler<()>,
 {
     type Ok = ();
     type Err = slog_2::Never;

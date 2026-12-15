@@ -16,23 +16,23 @@
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
-/// let logger = polog::span!(&mut logger, polog::SpanLevel::Info, "Message on Info level");
+/// let logger = polog::span!(&logger, polog::SpanLevel::Info, "Message on Info level");
 /// ```
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
 /// let string = String::from("foo");
 /// let non_static_str_ref = string.as_str();
 /// let logger = polog::span!(
-///     &mut logger, polog::SpanLevel::Debug, "Message";
+///     &logger, polog::SpanLevel::Debug, "Message";
 ///     arg1 = "value",
 ///     arg2 = :t non_static_str_ref,
 ///     arg3 = ? (123, true, 'a')

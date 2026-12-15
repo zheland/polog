@@ -79,45 +79,42 @@ where
     H: ?Sized + 'static + Send + Sync + Handler<()>,
 {
     polog::error!(logger, "Some error!"; 2 * 3);
-    let mut logger = polog::info_span!(logger, "Info span."; qwe = "asd");
-    polog::warn!(&mut logger, "Some warn!"; 3 * 4);
+    let logger = polog::info_span!(logger, "Info span."; qwe = "asd");
+    polog::warn!(&logger, "Some warn!"; 3 * 4);
 
     let barrier1 = Arc::new(Barrier::new(2));
     let barrier2 = Arc::new(Barrier::new(2));
     let barrier3 = Arc::new(Barrier::new(2));
 
     let handle1 = std::thread::spawn({
-        let mut logger = logger.transparent_span();
+        let logger = logger.detached();
         let barrier1 = Arc::clone(&barrier1);
         let barrier2 = Arc::clone(&barrier2);
         move || {
-            let mut logger =
-                polog::info_span!(&mut logger, "First detached span."; a = "b", c = "d");
+            let logger = polog::info_span!(&logger, "First detached span."; a = "b", c = "d");
             let _ = barrier1.wait();
             let _ = barrier2.wait(); // Wait for the second thread to finish.
             let temp_string1 = black_box(String::from("temp"));
             let temp_str1 = temp_string1.as_str();
-            let mut logger = polog::info_span!(
-                &mut logger,
+            let logger = polog::info_span!(
+                &logger,
                 "First in-thread span.";
                 seven = 8 - 1,
                 :t temp_str1
             );
-            polog::trace!(&mut logger, "Some trace!"; 'a', 'b', 'c', :t temp_str1);
+            polog::trace!(&logger, "Some trace!"; 'a', 'b', 'c', :t temp_str1);
         }
     });
 
     let _ = barrier1.wait(); // Wait for the first thread to start.
 
     let handle2 = std::thread::spawn({
-        let mut logger = logger.transparent_span();
+        let logger = logger.detached();
         let barrier3 = Arc::clone(&barrier3);
         move || {
-            let mut logger =
-                polog::info_span!(&mut logger, "Second detached span."; e = "f", g = "h");
-            let mut logger =
-                polog::debug_span!(&mut logger, "Second in-thread span."; nine = 8 + 1);
-            polog::trace!(&mut logger, "Another trace!"; 'd', 'e', 'f');
+            let logger = polog::info_span!(&logger, "Second detached span."; e = "f", g = "h");
+            let logger = polog::debug_span!(&logger, "Second in-thread span."; nine = 8 + 1);
+            polog::trace!(&logger, "Another trace!"; 'd', 'e', 'f');
             drop(logger);
             let _ = barrier2.wait();
             let _ = barrier3.wait();
@@ -130,17 +127,17 @@ where
 
     std::thread::scope(|scope| {
         let handle1 = scope.spawn({
-            let mut logger = polog::info_span!(&mut logger, "First scoped span."; a = "b", c = "d");
+            let logger = polog::info_span!(&logger, "First scoped span."; a = "b", c = "d");
             move || {
                 let temp_string1 = black_box(String::from("temp"));
                 let temp_str1 = temp_string1.as_str();
-                let mut logger = polog::debug_span!(
-                    &mut logger,
+                let logger = polog::debug_span!(
+                    &logger,
                     "Third in-thread span.";
                     seven = 8 - 1,
                     :t temp_str1
                 );
-                polog::trace!(&mut logger, "Different trace!"; 'a', 'b', 'c', :t temp_str1);
+                polog::trace!(&logger, "Different trace!"; 'a', 'b', 'c', :t temp_str1);
             }
         });
 

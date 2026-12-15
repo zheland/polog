@@ -11,7 +11,7 @@ use polog::{Args, DebuggableArgs, DebuggableArgsBuilder, DynArgs};
 ///
 /// This trait is implemented for all [`MixedArgs`] types and adds type-aware
 /// leaf access on top of the absolute-index access provided by [`MixedArgs`].
-pub trait MixedArgsExt: Args {
+pub trait ArgsExt: Args {
     /// Returns whether the leaf at absolute `index` has concrete type `T`.
     ///
     /// Returns:
@@ -84,20 +84,20 @@ pub trait MixedArgsExt: Args {
     }
 }
 
-impl<T> MixedArgsExt for T where T: ?Sized + Args {}
+impl<T> ArgsExt for T where T: ?Sized + Args {}
 
 /// Combines [`Any`] and [`DynMixedArgs<T>`] so a heterogeneous tuple can be
 /// downcast back to a concrete type when needed.
 ///
 /// This is automatically implemented for all types that are `Any +
 /// DynMixedArgs<T>`.
-pub trait AnyDynMixedArgs<T>: Any + DynArgs<T>
+pub trait AnyDynArgs<T>: Any + DynArgs<T>
 where
     T: ?Sized,
 {
 }
 
-impl<T, U> AnyDynMixedArgs<U> for T
+impl<T, U> AnyDynArgs<U> for T
 where
     T: Any + DynArgs<U>,
     U: ?Sized,
@@ -109,19 +109,18 @@ where
 ///
 /// This is automatically implemented for all types that are
 /// `Any + DebuggableMixedArgs<'a>`.
-pub trait AnyDebuggableMixedArgs<'a>: Any + DebuggableArgs<'a> {}
+pub trait AnyDebuggableArgs<'a>: Any + DebuggableArgs<'a> {}
 
-impl<'a, T> AnyDebuggableMixedArgs<'a> for T where T: ?Sized + Any + DebuggableArgs<'a> {}
+impl<'a, T> AnyDebuggableArgs<'a> for T where T: ?Sized + Any + DebuggableArgs<'a> {}
 
 /// Combines [`Any`] and [`DebuggableMixedArgsBuilder`] so a debuggable argument
 /// tuple builder can be downcast back to a concrete type when needed.
 ///
 /// This is automatically implemented for all types that are
 /// `Any + DebuggableMixedArgsBuilder<'a>`.
-pub trait AnyDebuggableMixedArgsBuilder<'a>: Any + DebuggableArgsBuilder<'a> {}
+pub trait AnyDebuggableArgsBuilder<'a>: Any + DebuggableArgsBuilder<'a> {}
 
-impl<'a, T> AnyDebuggableMixedArgsBuilder<'a> for T where T: ?Sized + Any + DebuggableArgsBuilder<'a>
-{}
+impl<'a, T> AnyDebuggableArgsBuilder<'a> for T where T: ?Sized + Any + DebuggableArgsBuilder<'a> {}
 
 #[cfg(feature = "alloc")]
 #[cfg(test)]
@@ -130,14 +129,14 @@ mod tests {
 
     use polog::Arg;
 
-    use crate::args::MixedArgsExt;
+    use crate::args::ArgsExt;
 
     #[test]
     fn test_mixed_args_try_as() {
         #[track_caller]
         fn check<T, U>(data: &T, i: usize, expected: Option<&U>)
         where
-            T: 'static + MixedArgsExt,
+            T: 'static + ArgsExt,
             U: 'static + Clone + PartialEq + Debug,
         {
             assert_eq!(data.try_nth_arg_as::<U>(i), expected);
@@ -147,7 +146,7 @@ mod tests {
         // test can only rely on the `MixedArgsBuilder` trait.
         fn check1<T>(data: T)
         where
-            T: 'static + MixedArgsExt,
+            T: 'static + ArgsExt,
         {
             assert_eq!(data.num_args(), 0);
             check::<_, u32>(&data, 0, None);
@@ -160,7 +159,7 @@ mod tests {
         // test can only rely on the `MixedArgsBuilder` trait.
         fn check2<T>(data: T)
         where
-            T: 'static + MixedArgsExt,
+            T: 'static + ArgsExt,
         {
             assert_eq!(data.num_args(), 4);
             check::<_, u32>(&data, 0, Some(&12_u32));
@@ -181,7 +180,7 @@ mod tests {
         // test can only rely on the `MixedArgsBuilder` trait.
         fn check3<T>(data: T)
         where
-            T: 'static + MixedArgsExt,
+            T: 'static + ArgsExt,
         {
             assert_eq!(data.num_args(), 4);
             check::<_, u32>(&data, 1, None);
@@ -192,7 +191,7 @@ mod tests {
         // test can only rely on the `MixedArgsBuilder` trait.
         fn check4<T>(data: T)
         where
-            T: 'static + MixedArgsExt,
+            T: 'static + ArgsExt,
         {
             assert_eq!(data.num_args(), 12);
             check::<_, u32>(&data, 0, Some(&12_u32));
@@ -234,7 +233,7 @@ mod tests {
         #[track_caller]
         fn check<T, U>(data: &T, i: usize, expected: Option<&U>)
         where
-            T: 'static + MixedArgsExt,
+            T: 'static + ArgsExt,
             U: 'static + Clone + PartialEq + Debug,
         {
             assert_eq!(data.type_filtered_nth_arg::<U>(i), expected);
@@ -244,7 +243,7 @@ mod tests {
         // test can only rely on the `MixedArgsBuilder` trait.
         fn check1<T>(data: T)
         where
-            T: 'static + MixedArgsExt,
+            T: 'static + ArgsExt,
         {
             assert_eq!(data.type_filtered_num_args::<u32>(), 0);
             check::<_, u32>(&data, 0, None);
@@ -257,7 +256,7 @@ mod tests {
         // test can only rely on the `MixedArgsBuilder` trait.
         fn check2<T>(data: T)
         where
-            T: 'static + MixedArgsExt,
+            T: 'static + ArgsExt,
         {
             assert_eq!(data.type_filtered_num_args::<u32>(), 4);
             assert_eq!(data.type_filtered_num_args::<i8>(), 0);
@@ -278,7 +277,7 @@ mod tests {
         // test can only rely on the `MixedArgsBuilder` trait.
         fn check3<T>(data: T)
         where
-            T: 'static + MixedArgsExt,
+            T: 'static + ArgsExt,
         {
             assert_eq!(data.type_filtered_num_args::<i64>(), 4);
             assert_eq!(data.type_filtered_num_args::<i8>(), 0);
@@ -299,7 +298,7 @@ mod tests {
         // test can only rely on the `MixedArgsBuilder` trait.
         fn check4<T>(data: T)
         where
-            T: 'static + MixedArgsExt,
+            T: 'static + ArgsExt,
         {
             assert_eq!(data.type_filtered_num_args::<u32>(), 2);
             assert_eq!(data.type_filtered_num_args::<i32>(), 2);

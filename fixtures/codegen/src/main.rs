@@ -17,13 +17,10 @@ fn main() {
         .build()
         .unwrap();
 
-    let mut root = common::DetachedLogger::new();
+    let root = common::DetachedLogger::new();
 
-    let mut span = nested_span!(
-        &mut root,
-        "Compute datacenters cost using sync computations"
-    );
-    let sync_cost = work::datacenters::compute_cost_sync(&mut span);
+    let span = nested_span!(&root, "Compute datacenters cost using sync computations");
+    let sync_cost = work::datacenters::compute_cost_sync(&span);
     drop(span);
 
     let span = into_detached!(&root);

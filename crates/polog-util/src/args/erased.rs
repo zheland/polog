@@ -13,7 +13,7 @@ use polog::{
 };
 
 #[cfg(feature = "alloc")]
-use crate::args::AnyDebuggableMixedArgs;
+use crate::args::AnyDebuggableArgs;
 
 /// A transparent wrapper that erases the concrete argument tuple type while
 /// preserving its [`MixedArgs`] behavior.
@@ -35,7 +35,7 @@ where
 /// be rendered and downcast after being sent to another thread.
 #[cfg(feature = "alloc")]
 pub type TypeErasedArcContextArgs =
-    TypeErasedArgs<alloc::sync::Arc<dyn 'static + Send + Sync + AnyDebuggableMixedArgs<'static>>>;
+    TypeErasedArgs<alloc::sync::Arc<dyn 'static + Send + Sync + AnyDebuggableArgs<'static>>>;
 
 impl<T> TypeErasedArgs<T> {
     /// Creates a new [`TypeErasedArgs`] wrapper around `args`.
@@ -394,17 +394,14 @@ mod tests {
         assert_eq!(format!("{fmt:?}"), "123");
 
         let mut debug = String::new();
-        let mut display = String::new();
         for i in 0..5 {
             context_args.debug_fmt_nth(&mut debug, i).unwrap().unwrap();
         }
         assert!(context_args.debug_fmt_nth(&mut debug, 5).is_none());
 
         assert_eq!(debug, "true123'b'\"abc\"(123, 234)");
-        assert_eq!(display, "true123babc12345");
 
         let mut debug = String::new();
-        let mut display = String::new();
         for i in 0..5 {
             context_args
                 .dyn_debug_fmt_nth(&mut debug, i)
@@ -414,7 +411,6 @@ mod tests {
         assert!(context_args.dyn_debug_fmt_nth(&mut debug, 5).is_none());
 
         assert_eq!(debug, "true123'b'\"abc\"(123, 234)");
-        assert_eq!(display, "true123babc12345");
     }
 
     #[test]

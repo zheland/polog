@@ -1,4 +1,4 @@
-use polog::{BorrowingHandler, Descriptor, Level, SpanKind, log_descriptor_ref};
+use polog::{ArgsSlot, Descriptor, Handler, Level, SpanIdGenerator, log_descriptor_ref};
 
 /// Builds a [`NonZero`] value at compile time.
 #[macro_export]
@@ -31,31 +31,25 @@ pub fn assert_eq_with_wildcards(given: &str, expected: &str) {
     );
 }
 
-pub fn emit_handler_events<L>(logger: &mut L)
+pub fn emit_handler_events<H>(logger: &H)
 where
-    L: BorrowingHandler<(), EnrichedContext = ()>,
+    H: Handler<()>,
 {
     const INFO_DESC: &Descriptor = log_descriptor_ref!(Level::Info, "Message");
 
-    let span_id = logger.generate_span_id();
+    let span_id_generator = SpanIdGenerator::new();
+    let span_id = span_id_generator.generate();
 
-    logger.log(INFO_DESC, (), None, ());
-    logger.log_static(INFO_DESC, (), None, ());
-    logger.log_borrowed(INFO_DESC, &(), None, &());
-    logger.log(INFO_DESC, (), None, ());
-    logger.enter_span(INFO_DESC, (), None, span_id, SpanKind::Nested, ());
-    logger.exit_span(INFO_DESC, span_id, SpanKind::Nested, ());
-    logger.enter_span_static(INFO_DESC, (), None, span_id, SpanKind::Detached, ());
-    logger.exit_span(INFO_DESC, span_id, SpanKind::Detached, ());
-    logger.enter_span_borrowed(INFO_DESC, &(), None, span_id, SpanKind::Nested, &());
-    logger.exit_span(INFO_DESC, span_id, SpanKind::Nested, ());
+    logger.log(INFO_DESC, &mut ArgsSlot(Some(())), None, ());
+    logger.enter_span(INFO_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
+    logger.exit_span(INFO_DESC, span_id, ());
 
-    logger.enter_span(INFO_DESC, (), None, span_id, SpanKind::Nested, ());
+    logger.enter_span(INFO_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
     logger.enter_poll_span(INFO_DESC, span_id, ());
     logger.pending_poll_span(INFO_DESC, span_id, ());
     logger.enter_poll_span(INFO_DESC, span_id, ());
     logger.ready_poll_span(INFO_DESC, span_id, ());
-    logger.exit_span(INFO_DESC, span_id, SpanKind::Nested, ());
+    logger.exit_span(INFO_DESC, span_id, ());
 }
 
 #[test]

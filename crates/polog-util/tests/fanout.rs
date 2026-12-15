@@ -2,9 +2,9 @@
 #![allow(unused_crate_dependencies, reason = "okay in tests")]
 
 use polog::{Discard, LevelFilter};
-use polog_test_helpers::check_external_handler::check_external_handler_fns;
-use polog_test_helpers::tracker::Tracker;
-use polog_util::{BaseExternalHandler, BorrowingFanout1, BorrowingFanout4, Fanout1, Fanout4};
+use polog_util::{BaseExternalHandler, Fanout1, Fanout4};
+use polog_util_test_helpers::check_external_handler::check_external_handler_fns;
+use polog_util_test_helpers::tracker::Tracker;
 
 // Fanout has to repeat the checks for each sub-handler because external
 // handler doesn't cache result of `is_enabled_external` in enriched context
@@ -71,71 +71,32 @@ fn test_fanout_external() {
     let tracker3 = Tracker::default();
     let tracker4 = Tracker::default();
 
-    let mut logger = Fanout1::new((tracker1.clone(),));
+    let logger = Fanout1::new((tracker1.clone(),));
     assert_eq!(logger.max_level_external(), LevelFilter::Trace);
-    check_external_handler_fns(&mut logger, &());
+    check_external_handler_fns(&logger);
     assert_eq!(tracker1.take_events(), FANOUT1_AND_GEN);
 
-    let mut logger = Fanout4::new((
+    let logger = Fanout4::new((
         Fanout4::new((tracker1.clone(), Discard, Discard, Discard)),
         Fanout4::new((Discard, tracker2.clone(), Discard, Discard)),
         Fanout4::new((Discard, Discard, tracker3.clone(), Discard)),
         Fanout4::new((Discard, Discard, Discard, tracker4.clone())),
     ));
     assert_eq!(logger.max_level_external(), LevelFilter::Trace);
-    check_external_handler_fns(&mut logger, &());
+    check_external_handler_fns(&logger);
     assert_eq!(tracker1.take_events(), FANOUT4_AND_GEN);
     assert_eq!(tracker2.take_events(), FANOUT4);
     assert_eq!(tracker3.take_events(), FANOUT4);
     assert_eq!(tracker4.take_events(), FANOUT4);
 
-    let mut logger = Fanout4::new((
-        BorrowingFanout4::new((tracker1.clone(), Discard, Discard, Discard)),
-        BorrowingFanout4::new((Discard, tracker2.clone(), Discard, Discard)),
-        BorrowingFanout4::new((Discard, Discard, tracker3.clone(), Discard)),
-        BorrowingFanout4::new((Discard, Discard, Discard, tracker4.clone())),
-    ));
-    assert_eq!(logger.max_level_external(), LevelFilter::Trace);
-    check_external_handler_fns(&mut logger, &());
-    assert_eq!(tracker1.take_events(), FANOUT4_AND_GEN);
-    assert_eq!(tracker2.take_events(), FANOUT4);
-    assert_eq!(tracker3.take_events(), FANOUT4);
-    assert_eq!(tracker4.take_events(), FANOUT4);
-}
-
-#[test]
-fn test_borrowing_fanout_external() {
-    let tracker1 = Tracker::default();
-    let tracker2 = Tracker::default();
-    let tracker3 = Tracker::default();
-    let tracker4 = Tracker::default();
-
-    let mut logger = BorrowingFanout1::new((tracker1.clone(),));
-    assert_eq!(logger.max_level_external(), LevelFilter::Trace);
-    check_external_handler_fns(&mut logger, &());
-    assert_eq!(tracker1.take_events(), FANOUT1_AND_GEN);
-
-    let mut logger = BorrowingFanout4::new((
+    let logger = Fanout4::new((
         Fanout4::new((tracker1.clone(), Discard, Discard, Discard)),
         Fanout4::new((Discard, tracker2.clone(), Discard, Discard)),
         Fanout4::new((Discard, Discard, tracker3.clone(), Discard)),
         Fanout4::new((Discard, Discard, Discard, tracker4.clone())),
     ));
     assert_eq!(logger.max_level_external(), LevelFilter::Trace);
-    check_external_handler_fns(&mut logger, &());
-    assert_eq!(tracker1.take_events(), FANOUT4_AND_GEN);
-    assert_eq!(tracker2.take_events(), FANOUT4);
-    assert_eq!(tracker3.take_events(), FANOUT4);
-    assert_eq!(tracker4.take_events(), FANOUT4);
-
-    let mut logger = BorrowingFanout4::new((
-        BorrowingFanout4::new((tracker1.clone(), Discard, Discard, Discard)),
-        BorrowingFanout4::new((Discard, tracker2.clone(), Discard, Discard)),
-        BorrowingFanout4::new((Discard, Discard, tracker3.clone(), Discard)),
-        BorrowingFanout4::new((Discard, Discard, Discard, tracker4.clone())),
-    ));
-    assert_eq!(logger.max_level_external(), LevelFilter::Trace);
-    check_external_handler_fns(&mut logger, &());
+    check_external_handler_fns(&logger);
     assert_eq!(tracker1.take_events(), FANOUT4_AND_GEN);
     assert_eq!(tracker2.take_events(), FANOUT4);
     assert_eq!(tracker3.take_events(), FANOUT4);

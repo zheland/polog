@@ -1,6 +1,8 @@
 use core::array;
 
-use polog::{BaseHandler, ContextArgs, Descriptor, Handler, LevelFilter, SpanId, TakeSendable};
+use polog::{
+    BaseHandler, ContextArgs, Descriptor, Handler, LevelFilter, SpanId, TakeSharedLogArgs,
+};
 
 use crate::{BaseExternalHandler, ExternalArgs, ExternalDescriptor, ExternalHandler};
 
@@ -97,6 +99,11 @@ where
     T1: BaseHandler,
 {
     #[inline]
+    fn is_enabled(&self, descriptor: &'static Descriptor) -> bool {
+        <T1>::is_enabled(&self.handlers.0, descriptor)
+    }
+
+    #[inline]
     fn flush_blocking(&self) {
         <T1>::flush_blocking(&self.handlers.0);
     }
@@ -126,11 +133,6 @@ where
     T1: Handler<Context>,
     Context: Clone + ContextArgs,
 {
-    #[inline]
-    fn is_enabled(&self, descriptor: &'static Descriptor, context: &Context) -> bool {
-        <T1>::is_enabled(&self.handlers.0, descriptor, context)
-    }
-
     #[inline]
     fn log(
         &self,
@@ -350,6 +352,22 @@ macro_rules! impl_variadic {
             $type_n: BaseHandler,
         {
             #[inline]
+            fn is_enabled(&self,descriptor: &'static Descriptor) -> bool {
+                <$type_1>::is_enabled(
+                    &self.handlers.$field_1,
+                    descriptor,
+                )
+                $( || <$type_i>::is_enabled(
+                    &self.handlers.$field_i,
+                    descriptor,
+                ) )*
+                || <$type_n>::is_enabled(
+                    &self.handlers.$field_n,
+                    descriptor,
+                )
+            }
+
+            #[inline]
             fn flush_blocking(&self) {
                 <$type_1>::flush_blocking(&self.handlers.$field_1);
                 $( <$type_i>::flush_blocking(&self.handlers.$field_i); )*
@@ -400,26 +418,6 @@ macro_rules! impl_variadic {
             $type_n: Handler<Context>,
             Context: Clone + ContextArgs,
         {
-
-            #[inline]
-            fn is_enabled(&self,descriptor: &'static Descriptor, context: &Context) -> bool {
-                <$type_1>::is_enabled(
-                    &self.handlers.$field_1,
-                    descriptor,
-                    context,
-                )
-                $( || <$type_i>::is_enabled(
-                    &self.handlers.$field_i,
-                    descriptor,
-                    context,
-                ) )*
-                || <$type_n>::is_enabled(
-                    &self.handlers.$field_n,
-                    descriptor,
-                    context,
-                )
-            }
-
             #[inline]
             fn log(
                 &self,
@@ -432,17 +430,14 @@ macro_rules! impl_variadic {
                     <$type_1>::is_enabled(
                         &self.handlers.$field_1,
                         descriptor,
-                        &context,
                     ),
                     $( <$type_i>::is_enabled(
                         &self.handlers.$field_i,
                         descriptor,
-                        &context,
                     ), )*
                     <$type_n>::is_enabled(
                         &self.handlers.$field_n,
                         descriptor,
-                        &context,
                     ),
                 ];
 
@@ -482,7 +477,7 @@ macro_rules! impl_variadic {
                         );
                     }
                 } else if num_enabled > 1 {
-                    let shared = TakeSendable::take_sendable(args);
+                    let shared = TakeSharedLogArgs::take_shared_displayable_args(args);
                     if is_enabled[$field_1] {
                         let mut args = shared.clone();
                         <$type_1>::log(
@@ -529,17 +524,14 @@ macro_rules! impl_variadic {
                     <$type_1>::is_enabled(
                         &self.handlers.$field_1,
                         descriptor,
-                        &context,
                     ),
                     $( <$type_i>::is_enabled(
                         &self.handlers.$field_i,
                         descriptor,
-                        &context,
                     ), )*
                     <$type_n>::is_enabled(
                         &self.handlers.$field_n,
                         descriptor,
-                        &context,
                     ),
                 ];
 
@@ -595,7 +587,7 @@ macro_rules! impl_variadic {
                         );
                     }
                 } else if num_enabled > 1 {
-                    let shared = TakeSendable::take_sendable(args);
+                    let shared = TakeSharedLogArgs::take_shared_displayable_args(args);
                     if is_enabled[$field_1] {
                         let mut args = shared.clone();
                         <$type_1>::enter_span(
@@ -1512,8 +1504,8 @@ impl_variadics! {
 #[cfg(test)]
 mod tests {
     use polog::{
-        BaseHandler, Descriptor, Discard, Handler, Level, LevelFilter, PollInstrument,
-        log_descriptor_ref,
+        ArgsSlot, Descriptor, Discard, Handler, Level, LevelFilter, Logger, PollInstrument,
+        SpanIdGenerator, log_descriptor_ref,
     };
     use polog_test_helpers::accept_all::AcceptAll;
     use polog_test_helpers::panic::catch_unwind_on_thread;
@@ -1581,27 +1573,30 @@ mod tests {
         let tracker1 = Tracker::default();
 
         let handler: Fanout1<Discard> = Fanout1::default();
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), [""; 0]);
 
         let handler = Fanout1::new((tracker1.clone(),));
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), BASIC_AND_GEN);
 
         let handler = Fanout2::new((Fanout1::new((tracker1.clone(),)), AcceptAll));
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), BORROWED_AND_GEN);
 
         let handler = Fanout2::new((Fanout1::new((tracker1.clone(),)), AcceptAll));
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), STATIC_AND_GEN);
     }
@@ -1612,30 +1607,30 @@ mod tests {
         let tracker2 = Tracker::default();
 
         let handler: Fanout2<Discard, Discard> = Fanout2::default();
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
 
         let handler = Fanout2::new((tracker1.clone(), tracker2.clone()));
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), STATIC_AND_GEN);
         assert_eq!(tracker2.take_events(), STATIC);
 
         let handler = Fanout2::new((tracker1.clone(), Discard));
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), BASIC_AND_GEN);
 
         let handler = Fanout2::new((Discard, tracker1.clone()));
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), BASIC);
     }
@@ -1647,38 +1642,38 @@ mod tests {
         let tracker3 = Tracker::default();
 
         let handler: Fanout3<Discard, Discard, Discard> = Fanout3::default();
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
 
         let handler = Fanout3::new((tracker1.clone(), tracker2.clone(), tracker3.clone()));
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), STATIC_AND_GEN);
         assert_eq!(tracker2.take_events(), STATIC);
         assert_eq!(tracker3.take_events(), STATIC);
 
         let handler = Fanout3::new((tracker1.clone(), Discard, Discard));
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), BASIC_AND_GEN);
 
         let handler = Fanout3::new((Discard, tracker1.clone(), Discard));
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), BASIC);
 
         let handler = Fanout3::new((Discard, Discard, tracker1.clone()));
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), BASIC);
     }
@@ -1690,10 +1685,10 @@ mod tests {
         let tracker3 = Tracker::default();
         let tracker4 = Tracker::default();
 
-        let mut logger: Fanout4<Discard, Discard, Discard, Discard> = Fanout4::default();
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let handler: Fanout4<Discard, Discard, Discard, Discard> = Fanout4::default();
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
 
         let handler = Fanout4::new((
@@ -1702,9 +1697,9 @@ mod tests {
             tracker3.clone(),
             tracker4.clone(),
         ));
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), STATIC_AND_GEN);
         assert_eq!(tracker2.take_events(), STATIC);
@@ -1712,30 +1707,30 @@ mod tests {
         assert_eq!(tracker4.take_events(), STATIC);
 
         let handler = Fanout4::new((tracker1.clone(), Discard, Discard, Discard));
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), BASIC_AND_GEN);
 
         let handler = Fanout4::new((Discard, tracker1.clone(), Discard, Discard));
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), BASIC);
 
         let handler = Fanout4::new((Discard, Discard, tracker1.clone(), Discard));
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), BASIC);
 
         let handler = Fanout4::new((Discard, Discard, Discard, tracker1.clone()));
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), BASIC);
     }
@@ -1751,9 +1746,9 @@ mod tests {
             Fanout2::new((tracker1.clone(), tracker2.clone())),
             Fanout2::new((tracker3.clone(), tracker4.clone())),
         ));
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), STATIC_AND_GEN);
         assert_eq!(tracker2.take_events(), STATIC);
@@ -1764,9 +1759,9 @@ mod tests {
             Fanout2::new((tracker1.clone(), tracker2.clone())),
             Fanout2::new((tracker3.clone(), tracker4.clone())),
         ));
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), STATIC_AND_GEN);
         assert_eq!(tracker2.take_events(), STATIC);
@@ -1777,9 +1772,9 @@ mod tests {
             Fanout2::new((tracker1.clone(), Discard)),
             Fanout2::new((tracker2.clone(), Discard)),
         ));
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), STATIC_AND_GEN);
         assert_eq!(tracker2.take_events(), STATIC);
@@ -1788,9 +1783,9 @@ mod tests {
             Fanout2::new((Discard, tracker1.clone())),
             Fanout2::new((Discard, tracker2.clone())),
         ));
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), STATIC);
         assert_eq!(tracker2.take_events(), STATIC);
@@ -1809,9 +1804,9 @@ mod tests {
             Fanout4::new((Discard, Discard, tracker3.clone(), Discard)),
             Fanout4::new((Discard, Discard, Discard, tracker4.clone())),
         ));
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), STATIC_AND_GEN);
         assert_eq!(tracker2.take_events(), STATIC);
@@ -1824,9 +1819,9 @@ mod tests {
             Fanout4::new((Discard, Discard, tracker3.clone(), Discard)),
             Fanout4::new((Discard, Discard, Discard, tracker4.clone())),
         ));
-        let mut logger = Logger::new(handler);
-        polog::info!(&mut logger, "Message");
-        let span = polog::info_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
+        let span = polog::info_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), STATIC_AND_GEN);
         assert_eq!(tracker2.take_events(), STATIC);
@@ -1839,8 +1834,7 @@ mod tests {
     async fn test_fanout_async() {
         const BASIC: &[&str] = &[
             "try_enable",
-            // The span id is generated by the other logger.
-            "enter_span(detached)",
+            "enter_span",
             "enter_poll_span",
             "try_enable",
             "log",
@@ -1849,52 +1843,7 @@ mod tests {
             "try_enable",
             "log",
             "ready_poll_span",
-            "exit_span(detached)",
-        ];
-
-        const BASIC_AND_GEN: &[&str] = &[
-            "try_enable",
-            "generate_span_id",
-            "enter_span(detached)",
-            "enter_poll_span",
-            "try_enable",
-            "log",
-            "pending_poll_span",
-            "enter_poll_span",
-            "try_enable",
-            "log",
-            "ready_poll_span",
-            "exit_span(detached)",
-        ];
-
-        const STATIC: &[&str] = &[
-            "try_enable",
-            // The span id is generated by the other logger.
-            "enter_span_static(detached)",
-            "enter_poll_span",
-            "try_enable",
-            "log_static",
-            "pending_poll_span",
-            "enter_poll_span",
-            "try_enable",
-            "log_static",
-            "ready_poll_span",
-            "exit_span(detached)",
-        ];
-
-        const STATIC_AND_GEN: &[&str] = &[
-            "try_enable",
-            "generate_span_id",
-            "enter_span_static(detached)",
-            "enter_poll_span",
-            "try_enable",
-            "log_static",
-            "pending_poll_span",
-            "enter_poll_span",
-            "try_enable",
-            "log_static",
-            "ready_poll_span",
-            "exit_span(detached)",
+            "exit_span",
         ];
 
         let tracker1 = Tracker::default();
@@ -1903,27 +1852,12 @@ mod tests {
         let tracker4 = Tracker::default();
 
         let handler = Fanout1::new((tracker1.clone(),));
-        let mut logger = Logger::new(handler);
-        let deferred = polog::deferred_info_span!(&mut logger, "Polled");
-        let task = tokio::task::spawn(example_async_fn.poll_instrument(deferred));
+        let logger = Logger::new(handler);
+        let span = polog::info_span!(&logger, "Polled");
+        let task = tokio::task::spawn(example_async_fn.poll_instrument(span));
         task.await.unwrap();
 
-        assert_eq!(tracker1.take_events(), BASIC_AND_GEN);
-
-        let handler = Fanout4::new((
-            Fanout4::new((tracker1.clone(), Discard, Discard, Discard)),
-            Fanout4::new((Discard, tracker2.clone(), Discard, Discard)),
-            Fanout4::new((Discard, Discard, tracker3.clone(), Discard)),
-            Fanout4::new((Discard, Discard, Discard, tracker4.clone())),
-        ));
-        let mut logger = Logger::new(handler);
-        let deferred = polog::deferred_info_span!(&mut logger, "Polled");
-        let task = tokio::task::spawn(example_async_fn.poll_instrument(deferred));
-        task.await.unwrap();
-        assert_eq!(tracker1.take_events(), STATIC_AND_GEN);
-        assert_eq!(tracker2.take_events(), STATIC);
-        assert_eq!(tracker3.take_events(), STATIC);
-        assert_eq!(tracker4.take_events(), STATIC);
+        assert_eq!(tracker1.take_events(), BASIC);
 
         let handler = Fanout4::new((
             Fanout4::new((tracker1.clone(), Discard, Discard, Discard)),
@@ -1931,14 +1865,29 @@ mod tests {
             Fanout4::new((Discard, Discard, tracker3.clone(), Discard)),
             Fanout4::new((Discard, Discard, Discard, tracker4.clone())),
         ));
-        let mut logger = Logger::new(handler);
-        let deferred = polog::deferred_info_span!(&mut logger, "Polled");
-        let task = tokio::task::spawn(example_async_fn.poll_instrument(deferred));
+        let logger = Logger::new(handler);
+        let span = polog::info_span!(&logger, "Polled");
+        let task = tokio::task::spawn(example_async_fn.poll_instrument(span));
         task.await.unwrap();
-        assert_eq!(tracker1.take_events(), STATIC_AND_GEN);
-        assert_eq!(tracker2.take_events(), STATIC);
-        assert_eq!(tracker3.take_events(), STATIC);
-        assert_eq!(tracker4.take_events(), STATIC);
+        assert_eq!(tracker1.take_events(), BASIC);
+        assert_eq!(tracker2.take_events(), BASIC);
+        assert_eq!(tracker3.take_events(), BASIC);
+        assert_eq!(tracker4.take_events(), BASIC);
+
+        let handler = Fanout4::new((
+            Fanout4::new((tracker1.clone(), Discard, Discard, Discard)),
+            Fanout4::new((Discard, tracker2.clone(), Discard, Discard)),
+            Fanout4::new((Discard, Discard, tracker3.clone(), Discard)),
+            Fanout4::new((Discard, Discard, Discard, tracker4.clone())),
+        ));
+        let logger = Logger::new(handler);
+        let span = polog::info_span!(&logger, "Polled");
+        let task = tokio::task::spawn(example_async_fn.poll_instrument(span));
+        task.await.unwrap();
+        assert_eq!(tracker1.take_events(), BASIC);
+        assert_eq!(tracker2.take_events(), BASIC);
+        assert_eq!(tracker3.take_events(), BASIC);
+        assert_eq!(tracker4.take_events(), BASIC);
 
         let handler = Fanout4::new((
             Fanout4::new((Discard, Discard, Discard, Discard)),
@@ -1946,18 +1895,18 @@ mod tests {
             Fanout4::new((Discard, Discard, Discard, Discard)),
             Fanout4::new((Discard, Discard, Discard, tracker1.clone())),
         ));
-        let mut logger = Logger::new(handler);
-        let deferred = polog::deferred_info_span!(&mut logger, "Polled");
-        let task = tokio::task::spawn(example_async_fn.poll_instrument(deferred));
+        let logger = Logger::new(handler);
+        let span = polog::info_span!(&logger, "Polled");
+        let task = tokio::task::spawn(example_async_fn.poll_instrument(span));
         task.await.unwrap();
 
         assert_eq!(tracker1.take_events(), BASIC);
     }
 
-    async fn example_async_fn(mut logger: Logger) {
-        polog::info!(&mut logger, "Some warn!"; 3 * 4);
+    async fn example_async_fn(logger: Logger) {
+        polog::info!(&logger, "Some warn!"; 3 * 4);
         tokio::task::yield_now().await;
-        polog::info!(&mut logger, "Another warn!"; 4 * 5);
+        polog::info!(&logger, "Another warn!"; 4 * 5);
     }
 
     #[test]
@@ -1976,7 +1925,8 @@ mod tests {
         let filtered = |tracker: Tracker, level: LevelFilter| Filter::new(tracker, MaxLevel(level));
 
         let handler = Fanout1::new((filtered(tracker1.clone(), LevelFilter::Info),));
-        let span = polog::debug_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        let span = polog::debug_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), [""; 0]);
 
@@ -1986,7 +1936,8 @@ mod tests {
             filtered(tracker3.clone(), LevelFilter::Info),
             filtered(tracker4.clone(), LevelFilter::Trace),
         ));
-        let span = polog::debug_span!(&mut logger, "Span");
+        let logger = Logger::new(handler);
+        let span = polog::debug_span!(&logger, "Span");
         drop(span);
         assert_eq!(tracker1.take_events(), ["generate_span_id"]);
         assert_eq!(tracker2.take_events(), STATIC);
@@ -1997,8 +1948,6 @@ mod tests {
     #[test]
     fn test_fanout1_low_level() {
         const TRACE_DESC: &Descriptor = log_descriptor_ref!(Level::Trace, "Trace message");
-        const DISABLED: (Option<()>,) = (None,);
-        const ENABLED: (Option<()>,) = (Some(()),);
 
         let tracker1 = Tracker::default();
 
@@ -2006,34 +1955,13 @@ mod tests {
 
         let handler = Fanout1::new((filtered(tracker1.clone(), LevelFilter::Info),));
 
-        let span_id = logger.span_id_generator();
-        assert_eq!(tracker1.take_events(), ["generate_span_id"]);
-
-        // Pass disabled enriched context.
-
-        logger.log(TRACE_DESC, (), None, DISABLED);
-        logger.log_static(TRACE_DESC, (), None, DISABLED);
-        logger.log_borrowed(TRACE_DESC, &(), None, &DISABLED);
-        logger.log(TRACE_DESC, (), None, DISABLED);
-        logger.enter_span(TRACE_DESC, (), None, span_id, SpanKind::Nested, DISABLED);
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
-        logger.enter_span_static(TRACE_DESC, (), None, span_id, SpanKind::Nested, DISABLED);
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
-        logger.enter_span_borrowed(TRACE_DESC, &(), None, span_id, SpanKind::Nested, &DISABLED);
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
+        let span_id_generator = SpanIdGenerator::new();
+        let span_id = span_id_generator.generate();
         assert_eq!(tracker1.take_events(), [""; 0]);
 
-        // Pass enabled enriched context.
-
-        logger.log(TRACE_DESC, (), None, ENABLED);
-        logger.log_static(TRACE_DESC, (), None, ENABLED);
-        logger.log_borrowed(TRACE_DESC, &(), None, &ENABLED);
-        logger.enter_span(TRACE_DESC, (), None, span_id, SpanKind::Nested, ENABLED);
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
-        logger.enter_span_static(TRACE_DESC, (), None, span_id, SpanKind::Nested, ENABLED);
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
-        logger.enter_span_borrowed(TRACE_DESC, &(), None, span_id, SpanKind::Nested, &ENABLED);
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
+        handler.log(TRACE_DESC, &mut ArgsSlot(Some(())), None, ());
+        handler.enter_span(TRACE_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
+        handler.exit_span(TRACE_DESC, span_id, ());
         assert_eq!(
             tracker1.take_events(),
             [
@@ -2049,24 +1977,12 @@ mod tests {
             ]
         );
 
-        // Pass disabled enriched context.
-
-        logger.enter_span(TRACE_DESC, (), None, span_id, SpanKind::Nested, DISABLED);
-        logger.enter_poll_span(TRACE_DESC, span_id, ());
-        logger.pending_poll_span(TRACE_DESC, span_id, ());
-        logger.enter_poll_span(TRACE_DESC, span_id, ());
-        logger.ready_poll_span(TRACE_DESC, span_id, ());
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
-        assert_eq!(tracker1.take_events(), [""; 0]);
-
-        // Pass enabled enriched context.
-
-        logger.enter_span(TRACE_DESC, (), None, span_id, SpanKind::Nested, ENABLED);
-        logger.enter_poll_span(TRACE_DESC, span_id, ());
-        logger.pending_poll_span(TRACE_DESC, span_id, ());
-        logger.enter_poll_span(TRACE_DESC, span_id, ());
-        logger.ready_poll_span(TRACE_DESC, span_id, ());
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
+        handler.enter_span(TRACE_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
+        handler.enter_poll_span(TRACE_DESC, span_id, ());
+        handler.pending_poll_span(TRACE_DESC, span_id, ());
+        handler.enter_poll_span(TRACE_DESC, span_id, ());
+        handler.ready_poll_span(TRACE_DESC, span_id, ());
+        handler.exit_span(TRACE_DESC, span_id, ());
         assert_eq!(
             tracker1.take_events(),
             [
@@ -2083,9 +1999,6 @@ mod tests {
     #[test]
     fn test_fanout4_low_level() {
         const TRACE_DESC: &Descriptor = log_descriptor_ref!(Level::Trace, "Trace message");
-        const DISABLED: (Option<()>, Option<()>, Option<()>, Option<()>) = (None, None, None, None);
-        const ENABLED: (Option<()>, Option<()>, Option<()>, Option<()>) =
-            (Some(()), Some(()), Some(()), Some(()));
 
         let tracker1 = Tracker::default();
         let tracker2 = Tracker::default();
@@ -2101,37 +2014,13 @@ mod tests {
             filtered(tracker4.clone(), LevelFilter::Info),
         ));
 
-        let span_id = logger.span_id_generator();
-        assert_eq!(tracker1.take_events(), ["generate_span_id"]);
-
-        // Pass disabled enriched context.
-
-        logger.log(TRACE_DESC, (), None, DISABLED);
-        logger.log_static(TRACE_DESC, (), None, DISABLED);
-        logger.log_borrowed(TRACE_DESC, &(), None, &DISABLED);
-        logger.log(TRACE_DESC, (), None, DISABLED);
-        logger.enter_span(TRACE_DESC, (), None, span_id, SpanKind::Nested, DISABLED);
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
-        logger.enter_span_static(TRACE_DESC, (), None, span_id, SpanKind::Nested, DISABLED);
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
-        logger.enter_span_borrowed(TRACE_DESC, &(), None, span_id, SpanKind::Nested, &DISABLED);
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
+        let span_id_generator = SpanIdGenerator::new();
+        let span_id = span_id_generator.generate();
         assert_eq!(tracker1.take_events(), [""; 0]);
-        assert_eq!(tracker2.take_events(), [""; 0]);
-        assert_eq!(tracker3.take_events(), [""; 0]);
-        assert_eq!(tracker4.take_events(), [""; 0]);
 
-        // Pass enabled enriched context.
-
-        logger.log(TRACE_DESC, (), None, ENABLED);
-        logger.log_static(TRACE_DESC, (), None, ENABLED);
-        logger.log_borrowed(TRACE_DESC, &(), None, &ENABLED);
-        logger.enter_span(TRACE_DESC, (), None, span_id, SpanKind::Nested, ENABLED);
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
-        logger.enter_span_static(TRACE_DESC, (), None, span_id, SpanKind::Nested, ENABLED);
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
-        logger.enter_span_borrowed(TRACE_DESC, &(), None, span_id, SpanKind::Nested, &ENABLED);
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
+        handler.log(TRACE_DESC, &mut ArgsSlot(Some(())), None, ());
+        handler.enter_span(TRACE_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
+        handler.exit_span(TRACE_DESC, span_id, ());
         for tracker in [&tracker1, &tracker2, &tracker3, &tracker4] {
             assert_eq!(
                 tracker.take_events(),
@@ -2149,27 +2038,12 @@ mod tests {
             );
         }
 
-        // Pass disabled enriched context.
-
-        logger.enter_span(TRACE_DESC, (), None, span_id, SpanKind::Nested, DISABLED);
-        logger.enter_poll_span(TRACE_DESC, span_id, ());
-        logger.pending_poll_span(TRACE_DESC, span_id, ());
-        logger.enter_poll_span(TRACE_DESC, span_id, ());
-        logger.ready_poll_span(TRACE_DESC, span_id, ());
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
-        assert_eq!(tracker1.take_events(), [""; 0]);
-        assert_eq!(tracker2.take_events(), [""; 0]);
-        assert_eq!(tracker3.take_events(), [""; 0]);
-        assert_eq!(tracker4.take_events(), [""; 0]);
-
-        // Pass enabled enriched context.
-
-        logger.enter_span(TRACE_DESC, (), None, span_id, SpanKind::Nested, ENABLED);
-        logger.enter_poll_span(TRACE_DESC, span_id, ());
-        logger.pending_poll_span(TRACE_DESC, span_id, ());
-        logger.enter_poll_span(TRACE_DESC, span_id, ());
-        logger.ready_poll_span(TRACE_DESC, span_id, ());
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
+        handler.enter_span(TRACE_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
+        handler.enter_poll_span(TRACE_DESC, span_id, ());
+        handler.pending_poll_span(TRACE_DESC, span_id, ());
+        handler.enter_poll_span(TRACE_DESC, span_id, ());
+        handler.ready_poll_span(TRACE_DESC, span_id, ());
+        handler.exit_span(TRACE_DESC, span_id, ());
         for tracker in [&tracker1, &tracker2, &tracker3, &tracker4] {
             assert_eq!(
                 tracker.take_events(),
@@ -2202,29 +2076,32 @@ mod tests {
         let tracker4 = Tracker::default();
 
         let handler = Fanout1::new((tracker1.clone(),));
+        let logger = Logger::new(handler);
         logger.flush_blocking();
         logger.flush_on_panic();
         assert_eq!(
-            logger.should_panic_on_bug(BUG_DESC, None),
+            logger.handler().should_panic_on_bug(BUG_DESC, None),
             cfg!(debug_assertions)
         );
         assert_eq!(tracker1.take_events(), FB_FOP_SPOB);
 
         let handler = Fanout2::new((tracker1.clone(), tracker2.clone()));
+        let logger = Logger::new(handler);
         logger.flush_blocking();
         logger.flush_on_panic();
         assert_eq!(
-            logger.should_panic_on_bug(BUG_DESC, None),
+            logger.handler().should_panic_on_bug(BUG_DESC, None),
             cfg!(debug_assertions)
         );
         assert_eq!(tracker1.take_events(), FB_FOP_SPOB);
         assert_eq!(tracker2.take_events(), FB_FOP_REL_SPOB);
 
         let handler = Fanout3::new((tracker1.clone(), tracker2.clone(), tracker3.clone()));
+        let logger = Logger::new(handler);
         logger.flush_blocking();
         logger.flush_on_panic();
         assert_eq!(
-            logger.should_panic_on_bug(BUG_DESC, None),
+            logger.handler().should_panic_on_bug(BUG_DESC, None),
             cfg!(debug_assertions)
         );
         assert_eq!(tracker1.take_events(), FB_FOP_SPOB);
@@ -2237,10 +2114,11 @@ mod tests {
             tracker3.clone(),
             tracker4.clone(),
         ));
+        let logger = Logger::new(handler);
         logger.flush_blocking();
         logger.flush_on_panic();
         assert_eq!(
-            logger.should_panic_on_bug(BUG_DESC, None),
+            logger.handler().should_panic_on_bug(BUG_DESC, None),
             cfg!(debug_assertions)
         );
         assert_eq!(tracker1.take_events(), FB_FOP_SPOB);
@@ -2252,10 +2130,11 @@ mod tests {
             Fanout2::new((tracker1.clone(), tracker2.clone())),
             Fanout2::new((tracker3.clone(), tracker4.clone())),
         ));
+        let logger = Logger::new(handler);
         logger.flush_blocking();
         logger.flush_on_panic();
         assert_eq!(
-            logger.should_panic_on_bug(BUG_DESC, None),
+            logger.handler().should_panic_on_bug(BUG_DESC, None),
             cfg!(debug_assertions)
         );
         assert_eq!(tracker1.take_events(), FB_FOP_SPOB);
@@ -2263,23 +2142,24 @@ mod tests {
         assert_eq!(tracker3.take_events(), FB_FOP_REL_SPOB);
         assert_eq!(tracker4.take_events(), FB_FOP_REL_SPOB);
 
-        let logger = Fanout4::new((
+        let handler = Fanout4::new((
             tracker1.clone(),
             tracker2.clone(),
             tracker3.clone(),
             tracker4.clone(),
         ));
+        let logger = Logger::new(handler);
         tracker1.set_should_panic_on_bug(Some(false));
         tracker2.set_should_panic_on_bug(Some(false));
         tracker3.set_should_panic_on_bug(Some(false));
         tracker4.set_should_panic_on_bug(Some(false));
-        assert!(!logger.should_panic_on_bug(BUG_DESC, None));
+        assert!(!logger.handler().should_panic_on_bug(BUG_DESC, None));
         for bits in 1..0b1111 {
             tracker1.set_should_panic_on_bug(Some((bits & 1) == 1));
             tracker2.set_should_panic_on_bug(Some(((bits >> 1) & 1) == 1));
             tracker3.set_should_panic_on_bug(Some(((bits >> 2) & 1) == 1));
             tracker4.set_should_panic_on_bug(Some(((bits >> 3) & 1) == 1));
-            assert!(logger.should_panic_on_bug(BUG_DESC, None));
+            assert!(logger.handler().should_panic_on_bug(BUG_DESC, None));
         }
     }
 
@@ -2293,17 +2173,17 @@ mod tests {
         let tracker4 = Tracker::default();
 
         let handler = Fanout1::new((tracker1.clone(),));
-        let mut logger = Logger::new(handler);
+        let logger = Logger::new(handler);
         let _unused = catch_unwind_on_thread(move || {
-            logger.panic(FATAL_DESC, None);
+            logger.handler().panic(FATAL_DESC, None);
         })
         .unwrap_err();
         assert_eq!(tracker1.take_events(), ["panic"]);
 
         let handler = Fanout2::new((tracker1.clone(), tracker2.clone()));
-        let mut logger = Logger::new(handler);
+        let logger = Logger::new(handler);
         let _unused = catch_unwind_on_thread(move || {
-            logger.panic(FATAL_DESC, None);
+            logger.handler().panic(FATAL_DESC, None);
         })
         .unwrap_err();
         assert_eq!(tracker1.take_events(), ["panic"]);
@@ -2315,9 +2195,9 @@ mod tests {
             tracker3.clone(),
             tracker4.clone(),
         ));
-        let mut logger = Logger::new(handler);
+        let logger = Logger::new(handler);
         let _unused = catch_unwind_on_thread(move || {
-            logger.panic(FATAL_DESC, None);
+            logger.handler().panic(FATAL_DESC, None);
         })
         .unwrap_err();
         assert_eq!(tracker1.take_events(), ["panic"]);
@@ -2329,9 +2209,9 @@ mod tests {
             Fanout2::new((tracker1.clone(), tracker2.clone())),
             Fanout2::new((tracker3.clone(), tracker4.clone())),
         ));
-        let mut logger = Logger::new(handler);
+        let logger = Logger::new(handler);
         let _unused = catch_unwind_on_thread(move || {
-            logger.panic(FATAL_DESC, None);
+            logger.handler().panic(FATAL_DESC, None);
         })
         .unwrap_err();
         assert_eq!(tracker1.take_events(), ["panic"]);

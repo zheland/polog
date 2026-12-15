@@ -26,54 +26,46 @@ bitflags::bitflags! {
         /// macro.
         const LOG = 1 << 0;
 
-        /// Nested span entry.
+        /// Span entry.
         ///
-        /// Emitted when a span created with `polog::LoggerExt::borrowing_span` is entered.
-        const NESTED_ENTER = 1 << 1;
+        /// Emitted when a span is created with `polog::span!`.
+        const ENTER = 1 << 1;
 
-        /// Nested span exit.
+        /// Span exit.
         ///
-        /// Emitted when a `BorrowingSpan` or `OwningSpan` of kind `Nested` is dropped.
-        const NESTED_EXIT = 1 << 2;
-
-        /// Detached span entry.
-        ///
-        /// Emitted when a span created from a `DetachedLogger` or materialized from a `DeferredSpan` is entered.
-        const DETACHED_ENTER = 1 << 3;
-
-        /// Detached span exit.
-        const DETACHED_EXIT = 1 << 4;
+        /// Emitted when a span is dropped.
+        const EXIT = 1 << 2;
 
         /// Instrumented future poll started.
         ///
         /// Emitted by `PollInstrumented` before the inner future is polled.
-        const TASK_POLL = 1 << 5;
+        const TASK_POLL = 1 << 3;
 
         /// Instrumented future returned `Poll::Pending`.
-        const TASK_PENDING = 1 << 6;
+        const TASK_PENDING = 1 << 4;
 
         /// Instrumented future returned `Poll::Ready`.
-        const TASK_READY = 1 << 7;
+        const TASK_READY = 1 << 5;
 
         /// External span creation.
         ///
         /// Emitted by the `tracing::Subscriber::new_span`.
-        const EXTERNAL_NEW = 1 << 8;
+        const EXTERNAL_NEW = 1 << 6;
 
         /// External span close.
         ///
         /// Emitted by the `tracing::Subscriber::try_close`.
-        const EXTERNAL_CLOSE = 1 << 9;
+        const EXTERNAL_CLOSE = 1 << 7;
 
         /// External span record event.
         ///
         /// Emitted by the `tracing::Subscriber::record`.
-        const EXTERNAL_RECORD = 1 << 10;
+        const EXTERNAL_RECORD = 1 << 8;
 
         /// External span link event.
         ///
         /// Emitted by the `tracing::Subscriber::record_follows_from`.
-        const EXTERNAL_LINK = 1 << 11;
+        const EXTERNAL_LINK = 1 << 9;
     }
 }
 
@@ -81,10 +73,8 @@ impl EventKinds {
     /// Default set: every event kind except the per-poll signals.
     pub const DEFAULT: Self = Self::empty()
         .union(Self::LOG)
-        .union(Self::NESTED_ENTER)
-        .union(Self::NESTED_EXIT)
-        .union(Self::DETACHED_ENTER)
-        .union(Self::DETACHED_EXIT)
+        .union(Self::ENTER)
+        .union(Self::EXIT)
         .union(Self::EXTERNAL_NEW)
         .union(Self::EXTERNAL_CLOSE)
         .union(Self::EXTERNAL_RECORD)
@@ -101,10 +91,8 @@ impl EventKinds {
     /// [`ALL`]: Self::ALL
     pub const TRACING: Self = Self::empty()
         .union(Self::LOG)
-        .union(Self::NESTED_ENTER)
-        .union(Self::NESTED_EXIT)
-        .union(Self::DETACHED_ENTER)
-        .union(Self::DETACHED_EXIT)
+        .union(Self::ENTER)
+        .union(Self::EXIT)
         .union(Self::TASK_POLL)
         .union(Self::TASK_PENDING)
         .union(Self::TASK_READY)

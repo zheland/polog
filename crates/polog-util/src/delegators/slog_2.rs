@@ -66,7 +66,7 @@ where
     D: Send + Sync + slog::Drain<Ok = (), Err = !>,
 {
     /// The `slog` drain to forward to.
-    handler: slog::Logger<D>,
+    logger: slog::Logger<D>,
     /// The flags customizing the behavior of the delegator.
     flags: ViaSlogFlags,
 }
@@ -110,28 +110,28 @@ where
     /// Creates a new bridge from `polog` to `slog` 2.x.
     #[inline]
     #[must_use]
-    pub const fn new(handler: slog::Logger<D>, flags: ViaSlogFlags) -> Self {
-        Self { handler, flags }
+    pub const fn new(logger: slog::Logger<D>, flags: ViaSlogFlags) -> Self {
+        Self { logger, flags }
     }
 
     /// Returns a reference to the wrapped handler.
     #[inline]
     #[must_use]
     pub const fn handler(&self) -> &slog::Logger<D> {
-        &self.handler
+        &self.logger
     }
 
     /// Returns a mutable reference to the wrapped handler.
     #[inline]
     #[must_use]
     pub const fn handler_mut(&mut self) -> &mut slog::Logger<D> {
-        &mut self.handler
+        &mut self.logger
     }
 
     /// Consumes the middleware, returning the wrapped handler.
     #[inline]
     pub fn into_handler(self) -> slog::Logger<D> {
-        self.handler
+        self.logger
     }
 }
 
@@ -139,6 +139,13 @@ impl<D> BaseHandler for ViaSlog<D>
 where
     D: Send + Sync + slog::Drain<Ok = (), Err = !>,
 {
+    #[inline]
+    fn is_enabled(&self, _descriptor: &'static Descriptor) -> bool {
+        // `Drain` has no `is_enabled` hook, so per-drain filtering is
+        // applied when the record is actually logged.
+        true
+    }
+
     #[inline]
     fn flush_blocking(&self) {
         // `Drain` has no portable flush hook.
@@ -154,13 +161,6 @@ where
     Context: ContextArgs,
 {
     #[inline]
-    fn is_enabled(&self, _descriptor: &'static Descriptor, _context: &Context) -> bool {
-        // `Drain` has no `is_enabled` hook, so per-drain filtering is
-        // applied when the record is actually logged.
-        true
-    }
-
-    #[inline]
     fn log(
         &self,
         descriptor: &'static Descriptor,
@@ -168,7 +168,7 @@ where
         _span_id: Option<SpanId>,
         _context: Context,
     ) {
-        log(&self.handler, descriptor, args);
+        log(&self.logger, descriptor, args);
     }
 
     #[inline]
@@ -184,7 +184,7 @@ where
             // `slog` has no span lifecycle.
             // Log the span entry as a regular record so the span's message and
             // args are at least visible.
-            log(&self.handler, descriptor, args);
+            log(&self.logger, descriptor, args);
         }
     }
 
@@ -226,16 +226,16 @@ where
     #[inline]
     fn max_level_external(&self) -> LevelFilter {
         // Unfortunately `__slog_static_max_level` has no public accessors.
-        if slog::Drain::is_trace_enabled(&self.handler) {
+        if slog::Drain::is_trace_enabled(&self.logger) {
             LevelFilter::Trace
-        } else if slog::Drain::is_debug_enabled(&self.handler) {
+        } else if slog::Drain::is_debug_enabled(&self.logger) {
             LevelFilter::Debug
-        } else if slog::Drain::is_info_enabled(&self.handler) {
+        } else if slog::Drain::is_info_enabled(&self.logger) {
             LevelFilter::Info
-        } else if slog::Drain::is_warning_enabled(&self.handler) {
+        } else if slog::Drain::is_warning_enabled(&self.logger) {
             LevelFilter::Warn
-        } else if slog::Drain::is_error_enabled(&self.handler)
-            || slog::Drain::is_critical_enabled(&self.handler)
+        } else if slog::Drain::is_error_enabled(&self.logger)
+            || slog::Drain::is_critical_enabled(&self.logger)
         {
             LevelFilter::Error
         } else {
@@ -270,7 +270,7 @@ where
         Desc: ExternalDescriptor,
         Args: ExternalArgs,
     {
-        log_external(&self.handler, descriptor, args);
+        log_external(&self.logger, descriptor, args);
     }
 
     #[inline]
@@ -303,7 +303,7 @@ where
             // `log` has no span lifecycle.
             // Log the span entry as a regular record so the span's message and
             // args are at least visible.
-            log_external(&self.handler, &descriptor, args);
+            log_external(&self.logger, &descriptor, args);
         }
     }
 
@@ -336,7 +336,7 @@ where
             // `log` has no span lifecycle.
             // Log the span entry as a regular record so the span's message and
             // args are at least visible.
-            log_external(&self.handler, &descriptor, args);
+            log_external(&self.logger, &descriptor, args);
         }
     }
 
@@ -711,26 +711,26 @@ mod tests {
     }
 
     fn test_log_basic(tracker: &Tracker) {
-        let mut logger = Logger::new_concrete(ViaSlog {
-            handler: tracker.logger(),
+        let logger = Logger::new_concrete(ViaSlog {
+            logger: tracker.logger(),
             flags: ViaSlogFlags::all(),
         });
 
         assert!(slog_2::Drain::is_enabled(
-            &logger.handler,
+            logger.handler().handler(),
             slog_2::Level::Info
         ));
         assert_eq!(tracker.take_events(), [Event::IsEnabled]);
 
         // Test: `Handler::log`.
-        polog::info!(&mut logger, "Message");
+        polog::info!(&logger, "Message");
         assert_eq!(
             tracker.take_events(),
             [Event::Log("Message".to_owned(), vec![])]
         );
 
         // Test: `Handler::log` with arguments.
-        polog::info!(&mut logger, "With args"; foo = 1, bar = 2);
+        polog::info!(&logger, "With args"; foo = 1, bar = 2);
         assert_eq!(
             tracker.take_events(),
             [Event::Log(
@@ -743,14 +743,14 @@ mod tests {
         );
 
         // Test: `Handler::enter_span` (logged as regular record).
-        let mut span = polog::info_span!(&mut logger, "Span");
+        let span = polog::info_span!(&logger, "Span");
         assert_eq!(
             tracker.take_events(),
             [Event::Log("Span".to_owned(), vec![])]
         );
 
         // Test: `Handler::log` inside a span.
-        polog::info!(&mut span, "Inside");
+        polog::info!(&span, "Inside");
         assert_eq!(
             tracker.take_events(),
             [Event::Log("Inside".to_owned(), vec![])]
@@ -773,19 +773,19 @@ mod tests {
     fn test_log_fanout(tracker: &Tracker) {
         use crate::Fanout2;
 
-        let mut logger = Logger::new_concrete(Fanout2::new((
+        let logger = Logger::new_concrete(Fanout2::new((
             ViaSlog {
-                handler: tracker.logger(),
+                logger: tracker.logger(),
                 flags: ViaSlogFlags::all(),
             },
             ViaSlog {
-                handler: tracker.logger(),
+                logger: tracker.logger(),
                 flags: ViaSlogFlags::all(),
             },
         )));
 
         // Test: `Handler::log_static`.
-        polog::info!(&mut logger, "Message");
+        polog::info!(&logger, "Message");
         assert_eq!(
             tracker.take_events(),
             [
@@ -796,7 +796,7 @@ mod tests {
 
         // Test: `BaseHandler::generate_span_id` and
         // `Handler::enter_span_static`.
-        let span = polog::info_span!(&mut logger, "Span");
+        let span = polog::info_span!(&logger, "Span");
         assert_eq!(
             tracker.take_events(),
             [
@@ -815,12 +815,12 @@ mod tests {
 
     #[expect(clippy::unwrap_used, reason = "okay in tests")]
     async fn test_log_async(tracker: &Tracker) {
-        let mut logger = Logger::new(ViaSlog {
-            handler: tracker.logger(),
+        let logger = Logger::new(ViaSlog {
+            logger: tracker.logger(),
             flags: ViaSlogFlags::all(),
         });
 
-        let deferred = polog::info_span!(&mut logger, "Polled");
+        let deferred = polog::info_span!(&logger, "Polled");
         let task = tokio::task::spawn(example_async_fn.poll_instrument(deferred));
         task.await.unwrap();
 
@@ -840,9 +840,9 @@ mod tests {
         );
     }
 
-    async fn example_async_fn(mut logger: Logger) {
-        polog::info!(&mut logger, "Some warn!"; 3 * 4);
+    async fn example_async_fn(logger: Logger) {
+        polog::info!(&logger, "Some warn!"; 3 * 4);
         tokio::task::yield_now().await;
-        polog::info!(&mut logger, "Another warn!"; 4 * 5);
+        polog::info!(&logger, "Another warn!"; 4 * 5);
     }
 }

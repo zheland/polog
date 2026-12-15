@@ -10,10 +10,10 @@ use polog_util::{BaseExternalHandler, Filter, Shared};
 #[test]
 fn test_shared_external() {
     let tracker = Tracker::default();
-    let mut logger = Shared::new(Filter::new(tracker.clone(), MaxLevel(LevelFilter::Debug)));
+    let logger = Shared::new(Filter::new(tracker.clone(), MaxLevel(LevelFilter::Debug)));
 
     assert_eq!(logger.max_level_external(), LevelFilter::Debug);
-    check_external_handler_fns(&mut logger, &());
+    check_external_handler_fns(&logger, &());
     assert_eq!(
         tracker.take_events(),
         &[

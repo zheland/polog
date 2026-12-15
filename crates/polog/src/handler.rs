@@ -1,7 +1,7 @@
 use core::fmt;
 
 use crate::{
-    DebuggableArgsBuilder, Descriptor, DynDisplayableArgs, SpanId, TakeSharedDisplayableArgs,
+    DebuggableArgsBuilder, Descriptor, DynDisplayableArgs, SpanId, TakeSharedLogArgs,
     default_log_related_panic,
 };
 
@@ -20,9 +20,9 @@ use crate::{
 ///
 /// [`Arg<T>`]: crate::Arg
 /// [`DynMixedArgs::nth_dyn`]: crate::DynMixedArgs::nth_dyn
-pub trait DynLogArgs<'a>: 'a + DynDisplayableArgs<'a> + TakeSharedDisplayableArgs<'a> {}
+pub trait DynLogArgs<'a>: 'a + DynDisplayableArgs<'a> + TakeSharedLogArgs<'a> {}
 impl<'a, T> DynLogArgs<'a> for T where
-    T: 'a + ?Sized + DynDisplayableArgs<'a> + TakeSharedDisplayableArgs<'a>
+    T: 'a + ?Sized + DynDisplayableArgs<'a> + TakeSharedLogArgs<'a>
 {
 }
 
@@ -49,6 +49,19 @@ impl<T> ContextArgs for T where T: ?Sized + 'static + Send + Sync + DebuggableAr
 /// All methods are monomorphised over the argument types, enabling the compiler
 /// to inline and optimize the entire call chain.
 pub trait BaseHandler {
+    /// Checks whether the handler accepts the event described by `descriptor`.
+    ///
+    /// Returns `true` if the event should be processed, or `false` if it should
+    /// be silently dropped.
+    ///
+    /// Callers must invoke this method before constructing log arguments so
+    /// that disabled events pay no per‑event cost.
+    /// The logging macros perform this two‑step protocol automatically.
+    ///
+    /// [`Handler::log`]: Self::log
+    /// [`Handler::enter_span`]: Self::enter_span
+    fn is_enabled(&self, descriptor: &'static Descriptor) -> bool;
+
     /// Flushes any buffered records.
     ///
     /// The method may block and is intended for explicit, synchronous flushing.
@@ -201,29 +214,13 @@ pub trait BaseHandler {
 /// [`enter_poll_span`]: Self::enter_poll_span
 /// [`pending_poll_span`]: Self::pending_poll_span
 /// [`ready_poll_span`]: Self::ready_poll_span
-/// [`is_enabled`]: crate::Handler::is_enabled
-/// [`Handler::is_enabled`]: crate::Handler::is_enabled
 /// [`log`]: crate::Handler::log
 /// [`enter_span`]: crate::Handler::enter_span
 /// [`Logger`]: crate::Logger
-/// [`Handler::is_enabled`]: crate::Handler::is_enabled
 pub trait Handler<Context>: BaseHandler
 where
     Context: ContextArgs,
 {
-    /// Checks whether the handler accepts the event described by `descriptor`.
-    ///
-    /// Returns `true` if the event should be processed, or `false` if it should
-    /// be silently dropped.
-    ///
-    /// Callers must invoke this method before constructing log arguments so
-    /// that disabled events pay no per‑event cost.
-    /// The logging macros perform this two‑step protocol automatically.
-    ///
-    /// [`Handler::log`]: Self::log
-    /// [`Handler::enter_span`]: Self::enter_span
-    fn is_enabled(&self, descriptor: &'static Descriptor, context: &Context) -> bool;
-
     /// Processes an event with the given structured arguments and enriched
     /// context.
     ///
@@ -308,6 +305,14 @@ macro_rules! propagate_base_handler_impl {
             $($bounds)*
         {
             #[inline]
+            fn is_enabled(&$self, descriptor: &'static Descriptor) -> bool {
+                <$via as BaseHandler>::is_enabled(
+                    &$expr,
+                    descriptor,
+                )
+            }
+
+            #[inline]
             fn flush_blocking(&$self) {
                 <$via as BaseHandler>::flush_blocking(&$expr);
             }
@@ -351,19 +356,6 @@ macro_rules! propagate_handler_impl {
         where
             $($bounds)*
         {
-            #[inline]
-            fn is_enabled(
-                &$self,
-                descriptor: &'static Descriptor,
-                context: &Context,
-            ) -> bool {
-                <$via as Handler<Context>>::is_enabled(
-                    &$expr,
-                    descriptor,
-                    context,
-                )
-            }
-
             #[inline]
             fn log(
                 &$self,
@@ -550,10 +542,10 @@ mod tests {
 
     #[test]
     fn test_handler_by_ref() {
-        let mut logger = Logger::new_concrete(Discard);
-        log!(&mut logger, Level::Info, "Message");
-        let mut span = span!(&mut logger, SpanLevel::Info, "Message");
-        log!(&mut span, Level::Info, "Message");
+        let logger = Logger::new_concrete(Discard);
+        log!(&logger, Level::Info, "Message");
+        let span = span!(&logger, SpanLevel::Info, "Message");
+        log!(&span, Level::Info, "Message");
         drop(span);
     }
 
@@ -577,14 +569,14 @@ mod tests {
             "Message"
         );
 
-        let mut logger = Logger::new_concrete(Box::new(Discard));
-        let mut span = span!(&mut logger, SpanLevel::Info, "Message");
-        log!(&mut span, Level::Info, "Message");
+        let logger = Logger::new_concrete(Box::new(Discard));
+        let span = span!(&logger, SpanLevel::Info, "Message");
+        log!(&span, Level::Info, "Message");
         drop(span);
 
-        let mut logger = Logger::new_concrete(Arc::new(Discard));
-        let mut span = span!(&mut logger, SpanLevel::Info, "Message");
-        log!(&mut span, Level::Info, "Message");
+        let logger = Logger::new_concrete(Arc::new(Discard));
+        let span = span!(&logger, SpanLevel::Info, "Message");
+        log!(&span, Level::Info, "Message");
         drop(span);
 
         let handler = &mut &Box::new(Arc::new(Discard));
@@ -599,7 +591,7 @@ mod tests {
         let span_id1 = span_id_generator.generate();
         let span_id2 = span_id_generator.generate();
 
-        assert!(!Handler::is_enabled(&handler, DESC, &()));
+        assert!(!BaseHandler::is_enabled(&handler, DESC));
 
         Handler::exit_span(&handler, DESC, span_id1, ());
 

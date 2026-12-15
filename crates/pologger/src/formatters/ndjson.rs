@@ -358,10 +358,8 @@ const fn level_text(level: polog::Level) -> &'static str {
 const fn kind_text(kind: FormatterEventKind) -> &'static str {
     match kind {
         FormatterEventKind::Log => "log",
-        FormatterEventKind::NestedEnter => "nested_enter",
-        FormatterEventKind::NestedExit => "nested_exit",
-        FormatterEventKind::DetachedEnter => "detached_enter",
-        FormatterEventKind::DetachedExit => "detached_exit",
+        FormatterEventKind::Enter => "enter",
+        FormatterEventKind::Exit => "exit",
         FormatterEventKind::TaskPoll => "task_poll",
         FormatterEventKind::TaskPending => "task_pending",
         FormatterEventKind::TaskReady => "task_ready",

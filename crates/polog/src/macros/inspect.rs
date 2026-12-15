@@ -15,21 +15,21 @@
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
-/// let result = polog::some_or_log!(Some::<u32>(123), &mut logger, polog::Level::Error);
+/// let result = polog::some_or_log!(Some::<u32>(123), &logger, polog::Level::Error);
 /// assert_eq!(result, Some(123));
 /// ```
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
-/// let result = polog::some_or_log!(None::<u32>, &mut logger, polog::Level::Error);
+/// let result = polog::some_or_log!(None::<u32>, &logger, polog::Level::Error);
 /// assert_eq!(result, None);
 /// ```
 ///
@@ -109,31 +109,31 @@ macro_rules! some_or_log {
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
-/// polog::none_or_log!(None::<u32>, &mut logger, polog::Level::Error);
+/// polog::none_or_log!(None::<u32>, &logger, polog::Level::Error);
 /// ```
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
-/// polog::none_or_log!(Some::<u32>(123), &mut logger, polog::Level::Error);
+/// polog::none_or_log!(Some::<u32>(123), &logger, polog::Level::Error);
 /// ```
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
 /// let owned = String::from("abc");
 /// let temp = owned.as_str();
-/// polog::none_or_log!(:t Some::<&str>(temp), &mut logger, polog::Level::Error);
+/// polog::none_or_log!(:t Some::<&str>(temp), &logger, polog::Level::Error);
 /// ```
 ///
 /// # Payload binding
@@ -147,8 +147,8 @@ macro_rules! some_or_log {
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
-/// # do_smth(Some("abc"), "some path", &mut logger);
+/// # let logger = AcceptAll; // Enables args construction.
+/// # do_smth(Some("abc"), "some path", &logger);
 ///
 /// fn do_smth(smth: Option<&str>, path: &str, logger: &mut impl polog::Logger) {
 ///     let _value = polog::none_or_log!(
@@ -260,33 +260,33 @@ macro_rules! none_or_log {
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
-/// let result = polog::ok_or_log!(Ok::<u32, ()>(123), &mut logger, polog::Level::Error);
+/// let result = polog::ok_or_log!(Ok::<u32, ()>(123), &logger, polog::Level::Error);
 /// assert_eq!(result, Some(123));
 /// ```
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
-/// let result = polog::ok_or_log!(Err::<(), u32>(123), &mut logger, polog::Level::Error);
+/// let result = polog::ok_or_log!(Err::<(), u32>(123), &logger, polog::Level::Error);
 /// assert_eq!(result, None);
 /// ```
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
 /// let owned = String::from("abc");
 /// let temp = owned.as_str();
-/// let result = polog::ok_or_log!(:t Err::<(), &str>(temp), &mut logger, polog::Level::Error);
+/// let result = polog::ok_or_log!(:t Err::<(), &str>(temp), &logger, polog::Level::Error);
 /// assert_eq!(result, None);
 /// ```
 ///
@@ -301,8 +301,8 @@ macro_rules! none_or_log {
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
-/// # do_smth(Err("abc"), "some path", &mut logger);
+/// # let logger = AcceptAll; // Enables args construction.
+/// # do_smth(Err("abc"), "some path", &logger);
 ///
 /// fn do_smth(smth: Result<u32, &str>, path: &str, logger: &mut impl polog::Logger) {
 ///     let _value = polog::ok_or_log!(
@@ -419,33 +419,33 @@ macro_rules! ok_or_log {
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
-/// let result = polog::err_or_log!(Err::<(), u32>(123), &mut logger, polog::Level::Error);
+/// let result = polog::err_or_log!(Err::<(), u32>(123), &logger, polog::Level::Error);
 /// assert_eq!(result, Some(123));
 /// ```
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
-/// let result = polog::err_or_log!(Ok::<u32, ()>(123), &mut logger, polog::Level::Error);
+/// let result = polog::err_or_log!(Ok::<u32, ()>(123), &logger, polog::Level::Error);
 /// assert_eq!(result, None);
 /// ```
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
 /// let owned = String::from("abc");
 /// let temp = owned.as_str();
-/// let result = polog::err_or_log!(:t Ok::<&str, ()>(temp), &mut logger, polog::Level::Error);
+/// let result = polog::err_or_log!(:t Ok::<&str, ()>(temp), &logger, polog::Level::Error);
 /// assert_eq!(result, None);
 /// ```
 ///
@@ -460,8 +460,8 @@ macro_rules! ok_or_log {
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
-/// # do_smth(Ok("abc"), "some path", &mut logger);
+/// # let logger = AcceptAll; // Enables args construction.
+/// # do_smth(Ok("abc"), "some path", &logger);
 ///
 /// fn do_smth(smth: Result<&str, u32>, path: &str, logger: &mut impl polog::Logger) {
 ///     let _value = polog::err_or_log!(
@@ -591,26 +591,26 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let mut logger = AcceptAll; // Enables args construction.
+        /// # let logger = AcceptAll; // Enables args construction.
         /// # {
-        /// let mut logger = polog::Discard;
+        /// let logger = polog::Discard;
         /// # }
         #[doc = concat!(
             "let result = polog::", ::core::stringify!($macro),
-            "!(Some::<u32>(123), &mut logger);"
+            "!(Some::<u32>(123), &logger);"
         )]
         /// assert_eq!(result, Some(123));
         /// ```
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let mut logger = AcceptAll; // Enables args construction.
+        /// # let logger = AcceptAll; // Enables args construction.
         /// # {
-        /// let mut logger = polog::Discard;
+        /// let logger = polog::Discard;
         /// # }
         #[doc = concat!(
             "let result = polog::", ::core::stringify!($macro),
-            "!(None::<u32>, &mut logger);"
+            "!(None::<u32>, &logger);"
         )]
         /// assert_eq!(result, None);
         /// ```
@@ -667,39 +667,39 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let mut logger = AcceptAll; // Enables args construction.
+        /// # let logger = AcceptAll; // Enables args construction.
         /// # {
-        /// let mut logger = polog::Discard;
+        /// let logger = polog::Discard;
         /// # }
         #[doc = concat!(
             "polog::", ::core::stringify!($macro),
-            "!(None::<u32>, &mut logger);"
+            "!(None::<u32>, &logger);"
         )]
         /// ```
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let mut logger = AcceptAll; // Enables args construction.
+        /// # let logger = AcceptAll; // Enables args construction.
         /// # {
-        /// let mut logger = polog::Discard;
+        /// let logger = polog::Discard;
         /// # }
         #[doc = concat!(
             "polog::", ::core::stringify!($macro),
-            "!(Some::<u32>(123), &mut logger);"
+            "!(Some::<u32>(123), &logger);"
         )]
         /// ```
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let mut logger = AcceptAll; // Enables args construction.
+        /// # let logger = AcceptAll; // Enables args construction.
         /// # {
-        /// let mut logger = polog::Discard;
+        /// let logger = polog::Discard;
         /// # }
         /// let owned = String::from("abc");
         /// let temp = owned.as_str();
         #[doc = concat!(
             "polog::", ::core::stringify!($macro),
-            "!(:t Some::<&str>(temp), &mut logger);"
+            "!(:t Some::<&str>(temp), &logger);"
         )]
         /// ```
         ///
@@ -714,8 +714,8 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let mut logger = AcceptAll; // Enables args construction.
-        /// # do_smth(Some("abc"), "some path", &mut logger);
+        /// # let logger = AcceptAll; // Enables args construction.
+        /// # do_smth(Some("abc"), "some path", &logger);
         ///
         /// fn do_smth(smth: Option<&str>, path: &str, logger: &mut impl polog::Logger) {
         #[doc = concat!(
@@ -784,41 +784,41 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let mut logger = AcceptAll; // Enables args construction.
+        /// # let logger = AcceptAll; // Enables args construction.
         /// # {
-        /// let mut logger = polog::Discard;
+        /// let logger = polog::Discard;
         /// # }
         #[doc = concat!(
             "let result = polog::", ::core::stringify!($macro),
-            "!(Ok::<u32, ()>(123), &mut logger);"
+            "!(Ok::<u32, ()>(123), &logger);"
         )]
         /// assert_eq!(result, Some(123));
         /// ```
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let mut logger = AcceptAll; // Enables args construction.
+        /// # let logger = AcceptAll; // Enables args construction.
         /// # {
-        /// let mut logger = polog::Discard;
+        /// let logger = polog::Discard;
         /// # }
         #[doc = concat!(
             "let result = polog::", ::core::stringify!($macro),
-            "!(Err::<(), u32>(123), &mut logger);"
+            "!(Err::<(), u32>(123), &logger);"
         )]
         /// assert_eq!(result, None);
         /// ```
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let mut logger = AcceptAll; // Enables args construction.
+        /// # let logger = AcceptAll; // Enables args construction.
         /// # {
-        /// let mut logger = polog::Discard;
+        /// let logger = polog::Discard;
         /// # }
         /// let owned = String::from("abc");
         /// let temp = owned.as_str();
         #[doc = concat!(
             "let result = polog::", ::core::stringify!($macro),
-            "!(:t Err::<(), &str>(temp), &mut logger);"
+            "!(:t Err::<(), &str>(temp), &logger);"
         )]
         /// assert_eq!(result, None);
         /// ```
@@ -834,8 +834,8 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let mut logger = AcceptAll; // Enables args construction.
-        /// # do_smth(Err("abc"), "some path", &mut logger);
+        /// # let logger = AcceptAll; // Enables args construction.
+        /// # do_smth(Err("abc"), "some path", &logger);
         ///
         /// fn do_smth(smth: Result<u32, &str>, path: &str, logger: &mut impl polog::Logger) {
         #[doc = concat!(
@@ -904,41 +904,41 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let mut logger = AcceptAll; // Enables args construction.
+        /// # let logger = AcceptAll; // Enables args construction.
         /// # {
-        /// let mut logger = polog::Discard;
+        /// let logger = polog::Discard;
         /// # }
         #[doc = concat!(
             "let result = polog::", ::core::stringify!($macro),
-            "!(Err::<(), u32>(123), &mut logger);"
+            "!(Err::<(), u32>(123), &logger);"
         )]
         /// assert_eq!(result, Some(123));
         /// ```
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let mut logger = AcceptAll; // Enables args construction.
+        /// # let logger = AcceptAll; // Enables args construction.
         /// # {
-        /// let mut logger = polog::Discard;
+        /// let logger = polog::Discard;
         /// # }
         #[doc = concat!(
             "let result = polog::", ::core::stringify!($macro),
-            "!(Ok::<u32, ()>(123), &mut logger);"
+            "!(Ok::<u32, ()>(123), &logger);"
         )]
         /// assert_eq!(result, None);
         /// ```
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let mut logger = AcceptAll; // Enables args construction.
+        /// # let logger = AcceptAll; // Enables args construction.
         /// # {
-        /// let mut logger = polog::Discard;
+        /// let logger = polog::Discard;
         /// # }
         /// let owned = String::from("abc");
         /// let temp = owned.as_str();
         #[doc = concat!(
             "let result = polog::", ::core::stringify!($macro),
-            "!(:t Ok::<&str, ()>(temp), &mut logger);"
+            "!(:t Ok::<&str, ()>(temp), &logger);"
         )]
         /// assert_eq!(result, None);
         /// ```
@@ -954,8 +954,8 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let mut logger = AcceptAll; // Enables args construction.
-        /// # do_smth(Ok("abc"), "some path", &mut logger);
+        /// # let logger = AcceptAll; // Enables args construction.
+        /// # do_smth(Ok("abc"), "some path", &logger);
         ///
         /// fn do_smth(smth: Result<&str, u32>, path: &str, logger: &mut impl polog::Logger) {
         #[doc = concat!(

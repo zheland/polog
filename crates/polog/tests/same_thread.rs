@@ -57,6 +57,11 @@ impl Default for SameThreadHandler {
 
 impl polog::BaseHandler for SameThreadHandler {
     #[inline]
+    fn is_enabled(&self, _descriptor: &'static polog::Descriptor) -> bool {
+        true
+    }
+
+    #[inline]
     fn flush_blocking(&self) {}
 
     #[inline]
@@ -67,11 +72,6 @@ impl<Context> polog::Handler<Context> for SameThreadHandler
 where
     Context: ContextArgs,
 {
-    #[inline]
-    fn is_enabled(&self, _descriptor: &'static polog::Descriptor, _context: &Context) -> bool {
-        true
-    }
-
     #[inline]
     fn log(
         &self,

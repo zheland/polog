@@ -4,15 +4,15 @@ use core::fmt;
 use std::io::{self, BufWriter, Stderr, Stdout};
 
 use parking_lot::RwLock;
-use polog::ContextArgs;
+use polog::{ContextArgs, Logger};
 
 use crate::{
-    ColorizePreset, Formatter, LoggerConfig, NdJsonFormatter, OffThreadLogger,
-    OffThreadLoggerConfig, Pologger, TextFormatter, TextFormatterColorMode, TextFormatterConfig,
+    ColorizePreset, Formatter, LoggerConfig, NdJsonFormatter, OffThreadLoggerConfig,
+    OffThreadLoggerService, Pologger, TextFormatter, TextFormatterColorMode, TextFormatterConfig,
     TextFormatterFlags,
 };
 
-/// Configures and builds an [`OffThreadLogger`].
+/// Configures and builds an [`OffThreadLoggerService`].
 ///
 /// [`OffThreadLoggerBuilder`] shortens the manual composition shown in the
 /// crate-level examples by bundling the choices that nearly every binary
@@ -211,8 +211,8 @@ impl<Fmt, FmtCfg> OffThreadLoggerBuilder<'_, Fmt, FmtCfg> {
         self,
     ) -> Result<
         (
-            OffThreadLogger<
-                impl 'static + fmt::Debug + polog::SharedHandler<()> + polog_util::ExternalHandler<()>,
+            OffThreadLoggerService<
+                impl 'static + fmt::Debug + polog::Handler<()> + polog_util::ExternalHandler<()>,
                 impl ContextArgs,
             >,
             OffThreadLoggerConfig<FmtCfg>,
@@ -225,8 +225,6 @@ impl<Fmt, FmtCfg> OffThreadLoggerBuilder<'_, Fmt, FmtCfg> {
         use alloc::sync::Arc;
         use core::time::Duration;
 
-        let span_id_generator = Arc::new(polog::SpanIdGenerator::new());
-
         let filter = polog_util::FilterRules::parse(self.log_filter)
             .map_err(BuildOffThreadLoggerError::ParseFilter)?
             .to_owning();
@@ -234,15 +232,10 @@ impl<Fmt, FmtCfg> OffThreadLoggerBuilder<'_, Fmt, FmtCfg> {
 
         let logger_config = Arc::new(RwLock::new(LoggerConfig::compact()));
 
-        let backend = Pologger::new(
-            Arc::clone(&span_id_generator),
-            self.formatter,
-            Arc::clone(&logger_config),
-        );
+        let backend = Pologger::new(self.formatter, Arc::clone(&logger_config));
 
         let (offloader, service) = polog_util::new_offloader(
             backend,
-            Arc::clone(&span_id_generator),
             polog_util::OffloaderCapacity::Bounded(8192),
             polog_util::OffloaderBackpressurePolicy::DROP_NEWEST,
             Some(Duration::from_millis(1)), // Flush_interval.
@@ -258,7 +251,8 @@ impl<Fmt, FmtCfg> OffThreadLoggerBuilder<'_, Fmt, FmtCfg> {
         #[cfg(not(all(test, miri)))]
         let handler = polog_util::Enricher::new(handler, polog_util::SystemTimeEnricherFn);
 
-        let logger = OffThreadLogger::new(handler, offloader, worker);
+        let logger = Logger::new_concrete(handler);
+        let logger = OffThreadLoggerService::new(logger, offloader, worker);
         let config = OffThreadLoggerConfig::new(filter, logger_config, self.formatter_config);
 
         Ok((logger, config))
@@ -312,10 +306,12 @@ impl From<!> for BuildOffThreadLoggerError {
 mod tests {
     use alloc::sync::Arc;
     use core::fmt;
+    use polog::BaseHandler;
+    #[cfg(all(feature = "log-0-4", feature = "slog-2", feature = "tracing-0-1"))]
+    use polog::Logger;
     use std::thread;
 
     use parking_lot::{Mutex, RwLock};
-    use polog::LoggerExt;
     use polog_util::{OffloaderHandle, OwningFilterRules};
 
     use crate::{
@@ -376,10 +372,10 @@ mod tests {
             .build()
             .unwrap();
 
-        logger.flush_blocking();
-        logger.flush_on_panic();
+        logger.logger().handler().flush_blocking();
+        logger.logger().handler().flush_on_panic();
 
-        let _: &dyn fmt::Debug = logger.handler();
+        let _: &dyn fmt::Debug = logger.logger();
 
         let _: Option<&OffloaderHandle<_, !>> = logger.offloader_handle();
         let _: Option<&thread::JoinHandle<()>> = logger.service_handle();
@@ -399,13 +395,13 @@ mod tests {
         use core::mem;
 
         use parking_lot::Mutex;
-        use polog::{LevelFilter, LoggerExt};
+        use polog::LevelFilter;
 
         use crate::OffThreadLoggerBuilder;
         use crate::test_util::assert_eq_with_wildcards;
 
         let writer = Writer(Arc::new(Mutex::new(Vec::new())));
-        let (mut logger, config) =
+        let (logger, config) =
             OffThreadLoggerBuilder::custom_text(writer.clone(), "warn,foo=debug")
                 .build()
                 .unwrap();
@@ -414,11 +410,12 @@ mod tests {
         logger.register_as_global_log_logger().unwrap();
         logger.register_as_global_tracing_subscriber().unwrap();
         let slog_logger = logger.to_slog_logger();
+        let logger = logger.logger();
 
-        polog::warn!(&mut logger, "Message 1");
-        polog::info!(&mut logger, "Message 2");
-        polog::info!(&mut logger, target: "foo", "Message 3");
-        polog::info!(&mut logger, target: "bar", "Message 4");
+        polog::warn!(&logger, "Message 1");
+        polog::info!(&logger, "Message 2");
+        polog::info!(&logger, target: "foo", "Message 3");
+        polog::info!(&logger, target: "bar", "Message 4");
         logger.flush_blocking();
 
         assert!(!log_0_4::log_enabled!(log_0_4::Level::Info));
@@ -445,10 +442,10 @@ mod tests {
         config.update_global_log_level();
         config.update_global_tracing_interest_cache();
 
-        polog::info!(&mut logger, "Message 1");
-        polog::info!(&mut logger, "Message 2");
-        polog::info!(&mut logger, target: "foo", "Message 3");
-        polog::info!(&mut logger, target: "bar", "Message 4");
+        polog::info!(&logger, "Message 1");
+        polog::info!(&logger, "Message 2");
+        polog::info!(&logger, target: "foo", "Message 3");
+        polog::info!(&logger, target: "bar", "Message 4");
         logger.flush_blocking();
 
         assert!(log_0_4::log_enabled!(log_0_4::Level::Info));
@@ -470,7 +467,7 @@ mod tests {
 ",
         );
 
-        polog::info!(&mut logger, target: "target", "Message"; key = "value");
+        polog::info!(&logger, target: "target", "Message"; key = "value");
         logger.flush_blocking();
 
         log_0_4::info!(target: "target", key = "value"; "Hello log");
@@ -489,15 +486,13 @@ mod tests {
 ",
         );
 
-        test_off_thread_builder_global_tracing(&mut logger, &writer);
-        test_off_thread_builder_global_tracing_kvs(&mut logger, &writer);
+        let logger = logger.detached_root().into_erased();
+        test_off_thread_builder_global_tracing(&logger, &writer);
+        test_off_thread_builder_global_tracing_kvs(&logger, &writer);
     }
 
     #[cfg(all(feature = "log-0-4", feature = "slog-2", feature = "tracing-0-1"))]
-    fn test_off_thread_builder_global_tracing<L>(logger: &mut L, writer: &Writer)
-    where
-        L: polog::Logger,
-    {
+    fn test_off_thread_builder_global_tracing(logger: &Logger, writer: &Writer) {
         use core::mem;
 
         use crate::test_util::assert_eq_with_wildcards;
@@ -538,7 +533,7 @@ mod tests {
         );
 
         thread::scope({
-            let mut logger = logger.detach();
+            let logger = logger.detached();
             let span = span.clone();
             move |scope| {
                 let handle = scope.spawn(move || {
@@ -591,10 +586,7 @@ mod tests {
     }
 
     #[cfg(all(feature = "log-0-4", feature = "slog-2", feature = "tracing-0-1"))]
-    fn test_off_thread_builder_global_tracing_kvs<L>(logger: &mut L, writer: &Writer)
-    where
-        L: polog::Logger,
-    {
+    fn test_off_thread_builder_global_tracing_kvs(logger: &Logger, writer: &Writer) {
         use core::error::Error;
         use core::mem;
         use std::io;
@@ -655,17 +647,19 @@ mod tests {
         use core::mem;
         use std::io;
 
+        use polog::BaseHandler;
         use polog_util::Mutex;
         use slog_2::Drain;
 
         use crate::test_util::assert_eq_with_wildcards;
 
         let writer = Writer(Arc::new(Mutex::new(Vec::new())));
-        let (mut logger, _config) = OffThreadLoggerBuilder::custom_text(writer.clone(), "trace")
+        let (logger, _config) = OffThreadLoggerBuilder::custom_text(writer.clone(), "trace")
             .build()
             .unwrap();
 
         let slog = logger.to_slog_logger();
+        let logger = logger.logger();
 
         slog_2::info!(slog, "slog::info!"; "a" => 1, "b" => 2);
         {
@@ -712,8 +706,8 @@ mod tests {
         );
         assert!(slog.is_enabled(slog_2::Level::Info));
         slog.flush().unwrap();
-        logger.flush_blocking();
-        logger.flush_on_panic();
+        logger.handler().flush_blocking();
+        logger.handler().flush_on_panic();
         let written = mem::take(&mut *writer.0.lock());
         assert_eq_with_wildcards(
             str::from_utf8(&written).unwrap(),

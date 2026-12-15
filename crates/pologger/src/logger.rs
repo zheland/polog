@@ -13,14 +13,13 @@ use std::time::SystemTime;
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use polog::{
-    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, DisplayableMixedArgs, Handler,
-    Handler, Level, LevelFilter, LogArgs, SpanId, SpanIdGenerator, SpanKind, StaticLogArgs,
+    ArgsSlot, BaseHandler, ContextArgs, Descriptor, DynLogArgs, Handler, Level, LevelFilter, SpanId,
 };
 use polog_util::{
-    BaseExternalHandler, ExternalArgs, ExternalArgsVisitor, ExternalDescriptor, ExternalHandler,
-    MixedArgsExt, context,
+    ArgsExt, BaseExternalHandler, ExternalArgs, ExternalArgsVisitor, ExternalDescriptor,
+    ExternalHandler, context,
 };
 
 use crate::{
@@ -32,17 +31,24 @@ use crate::{
 ///
 /// `Pologger` owns a [`Formatter`], a shared [`SpanIdGenerator`], and the
 /// [`LoggerConfig`] that decide what gets rendered.
-/// It implements the `polog::Handler` family and is intended to be wrapped in a
-/// `SharedHandler` before use as a `polog::Logger`: either
-/// `polog_util::Shared` for synchronous use, or
-/// `polog_util::OffloaderHandle` for asynchronous use.
+///
+/// Every `BaseHandler`, `Handler`, `BaseExternalHandler`, and
+/// `ExternalHandler` method acquires the internal [`Mutex`], and formatting
+/// and I/O run while it is held.
+/// Using `Pologger` directly on the logging thread is therefore not
+/// recommended: concurrent callers serialize on the lock, and a slow sink
+/// stalls all of them.
+/// Prefer wrapping it in `polog_util::OffloaderHandle`, which formats on a
+/// worker thread so the logging thread only pays the enqueue cost.
 ///
 /// [`Formatter`]: crate::Formatter
 /// [`SpanIdGenerator`]: polog::SpanIdGenerator
 /// [`LoggerConfig`]: crate::LoggerConfig
 #[derive(Debug)]
-pub struct Pologger<F> {
-    span_id_generator: Arc<SpanIdGenerator>,
+pub struct Pologger<F>(Mutex<PologgerInner<F>>);
+
+#[derive(Debug)]
+struct PologgerInner<F> {
     formatter: F,
     config: Arc<RwLock<LoggerConfig>>,
     cache: Cache,
@@ -71,10 +77,10 @@ pub struct LoggerConfig {
     pub behavior_flags: flags::BehaviorFlags,
 }
 
-#[derive(Clone, Debug)]
-struct Entry<'a, Args, Context> {
+#[derive(Clone)]
+struct Entry<'a, 'b, Context> {
     descriptor: &'static Descriptor,
-    args: &'a Args,
+    args: &'a (dyn 'b + DynLogArgs<'b>),
     parent_span_id: MaybeKnownSpanId,
     span_id: KnownSpanId,
     kind: FormatterEventKind,
@@ -108,8 +114,7 @@ struct SpanPathCacheEntry {
 
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 enum SpanPathSpanKind {
-    Nested,
-    Detached,
+    Internal,
     External,
 }
 
@@ -193,32 +198,13 @@ impl<F> Pologger<F> {
     /// [`LoggerConfig`]: crate::LoggerConfig
     #[inline]
     #[must_use]
-    pub fn new(
-        span_id_generator: Arc<SpanIdGenerator>,
-        formatter: F,
-        config: Arc<RwLock<LoggerConfig>>,
-    ) -> Self {
-        Self {
-            span_id_generator,
+    pub fn new(formatter: F, config: Arc<RwLock<LoggerConfig>>) -> Self {
+        Self(Mutex::new(PologgerInner {
             formatter,
             config,
             cache: Cache::default(),
             scratch: Scratch::default(),
-        }
-    }
-
-    /// Returns a reference to the wrapped formatter.
-    #[inline]
-    #[must_use]
-    pub const fn formatter(&self) -> &F {
-        &self.formatter
-    }
-
-    /// Returns a mutable reference to the wrapped formatter.
-    #[inline]
-    #[must_use]
-    pub const fn formatter_mut(&mut self) -> &mut F {
-        &mut self.formatter
+        }))
     }
 
     /// Returns the shared logger config handle.
@@ -227,18 +213,16 @@ impl<F> Pologger<F> {
     /// processed.
     #[inline]
     #[must_use]
-    pub const fn config(&self) -> &Arc<RwLock<LoggerConfig>> {
-        &self.config
+    pub fn config(&self) -> Arc<RwLock<LoggerConfig>> {
+        Arc::clone(&self.0.lock().config)
     }
+}
 
+impl<F> PologgerInner<F> {
     #[inline]
-    fn log_entry<'a, Args, Context>(
-        &mut self,
-        entry: &Entry<'_, Args, Context>,
-        flags: LoggerConfig,
-    ) where
+    fn log_entry<Context>(&mut self, entry: &Entry<'_, '_, Context>, flags: LoggerConfig)
+    where
         F: Formatter,
-        Args: DisplayableMixedArgs<'a>,
         Context: ContextArgs,
     {
         // Silently ignore errors.
@@ -246,14 +230,13 @@ impl<F> Pologger<F> {
     }
 
     #[inline]
-    fn try_log_entry<'a, Args, Context>(
+    fn try_log_entry<Context>(
         &mut self,
-        entry: &Entry<'_, Args, Context>,
+        entry: &Entry<'_, '_, Context>,
         flags: LoggerConfig,
     ) -> Result<(), io::Error>
     where
         F: Formatter,
-        Args: DisplayableMixedArgs<'a>,
         Context: ContextArgs,
     {
         if !is_event_enabled(entry.kind, flags) {
@@ -390,14 +373,12 @@ impl<F> Pologger<F> {
     }
 
     #[inline]
-    fn parse_fn_meta_attr<'a, Args>(
+    fn parse_fn_meta_attr(
         &mut self,
         descriptor: &'static Descriptor,
-        args: &Args,
+        args: &(dyn '_ + DynLogArgs<'_>),
         flags: LoggerConfig,
-    ) where
-        Args: LogArgs<'a>,
-    {
+    ) {
         if !descriptor.message.is_empty() {
             return;
         }
@@ -413,50 +394,16 @@ impl<F> Pologger<F> {
             };
 
             if arg_name == "@fn" {
-                self.scratch.string1.clear();
-                let result = args.display_fmt_nth(&mut self.scratch.string1, param_idx);
+                let shared_args = args.try_as_shared_displayable_args();
+                let value: Option<&&'static str> = (shared_args.0.as_ref())
+                    .and_then(|shared_args| shared_args.try_nth_arg_as(param_idx));
 
-                if result == Some(Ok(())) {
-                    self.cache.cache_fn_meta_attribute(
-                        descriptor,
-                        Cow::Owned(mem::take(&mut self.scratch.string1)),
-                    );
-                }
-            }
-        }
-    }
-
-    #[inline]
-    fn parse_static_fn_meta_attr<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: &Args,
-        flags: LoggerConfig,
-    ) where
-        Args: StaticLogArgs,
-    {
-        if !descriptor.message.is_empty() {
-            return;
-        }
-
-        let behavior_flags = flags.behavior_flags;
-        if !behavior_flags.contains(flags::BehaviorFlags::USE_FN_META_ATTRIBUTE) {
-            return;
-        }
-
-        for param_idx in 0..args.num_args() {
-            let Some(&arg_name) = descriptor.param_names.get(param_idx) else {
-                break;
-            };
-
-            if arg_name == "@fn" {
-                let value: Option<&&'static str> = args.try_nth_arg_as(param_idx);
                 if let Some(value) = value {
                     self.cache
                         .cache_fn_meta_attribute(descriptor, Cow::Borrowed(*value));
                 } else {
                     self.scratch.string1.clear();
-                    let result = args.display_fmt_nth(&mut self.scratch.string1, param_idx);
+                    let result = args.dyn_display_fmt_nth(&mut self.scratch.string1, param_idx);
 
                     if result == Some(Ok(())) {
                         self.cache.cache_fn_meta_attribute(
@@ -468,13 +415,6 @@ impl<F> Pologger<F> {
             }
         }
     }
-
-    /// Returns the shared span-ID generator used by this backend.
-    #[inline]
-    #[must_use]
-    pub const fn span_id_generator(&self) -> &Arc<SpanIdGenerator> {
-        &self.span_id_generator
-    }
 }
 
 impl<F> BaseHandler for Pologger<F>
@@ -482,19 +422,25 @@ where
     F: Formatter,
 {
     #[inline]
-    fn span_id_generator(&self) -> SpanId {
-        self.span_id_generator.generate()
+    fn is_enabled(&self, _descriptor: &'static Descriptor) -> bool {
+        true
     }
 
     #[inline]
-    fn flush_blocking(&mut self) {
-        let result = self.formatter.flush_blocking();
+    fn flush_blocking(&self) {
+        let mut inner = self.0.lock();
+        let inner = &mut *inner;
+
+        let result = inner.formatter.flush_blocking();
         drop(result);
     }
 
     #[inline]
-    fn flush_on_panic(&mut self) {
-        self.formatter.flush_on_panic();
+    fn flush_on_panic(&self) {
+        let mut inner = self.0.lock();
+        let inner = &mut *inner;
+
+        inner.formatter.flush_on_panic();
     }
 }
 
@@ -504,25 +450,100 @@ where
     Context: ContextArgs,
 {
     #[inline]
-    fn exit_span(
-        &mut self,
+    fn log(
+        &self,
         descriptor: &'static Descriptor,
-        span_id: SpanId,
-        span_kind: SpanKind,
+        args: &mut (dyn '_ + DynLogArgs<'_>),
+        span_id: Option<SpanId>,
         context: Context,
     ) {
-        let flags = *self.config.read();
+        let mut inner = self.0.lock();
+        let inner = &mut *inner;
 
-        self.log_entry(
+        let flags = *inner.config.read();
+
+        let known_span_id = span_id.map_or(KnownSpanId::Root, KnownSpanId::SpanId);
+        inner.parse_fn_meta_attr(descriptor, &*args, flags);
+
+        inner.log_entry(
             &Entry {
                 descriptor,
-                args: &(),
+                args,
+                parent_span_id: MaybeKnownSpanId::Unknown,
+                span_id: known_span_id,
+                kind: FormatterEventKind::Log,
+                context: &context,
+            },
+            flags,
+        );
+    }
+
+    #[inline]
+    fn enter_span(
+        &self,
+        descriptor: &'static Descriptor,
+        args: &mut (dyn '_ + DynLogArgs<'_>),
+        parent_span_id: Option<SpanId>,
+        span_id: SpanId,
+        context: Context,
+    ) {
+        let mut inner = self.0.lock();
+        let inner = &mut *inner;
+
+        let flags = *inner.config.read();
+
+        inner.parse_fn_meta_attr(descriptor, &*args, flags);
+
+        if flags
+            .behavior_flags
+            .contains(flags::BehaviorFlags::CACHED_PARENT_SPAN_IDS)
+        {
+            inner
+                .cache
+                .cache_parent_span_id_on_span_enter(parent_span_id, span_id);
+        }
+
+        if flags.derived_fields.intersects(
+            flags::DerivedFields::SPAN_PATH_KIND
+                | flags::DerivedFields::SPAN_PATH_ID
+                | flags::DerivedFields::SPAN_PATH_NAME,
+        ) {
+            inner.cache.cache_parent_span_path_on_span_enter(
+                Some(descriptor),
+                parent_span_id,
+                span_id,
+                SpanPathSpanKind::Internal,
+            );
+        }
+
+        inner.log_entry(
+            &Entry {
+                descriptor,
+                args,
+                parent_span_id: parent_span_id
+                    .map_or(MaybeKnownSpanId::Root, MaybeKnownSpanId::SpanId),
+                span_id: KnownSpanId::SpanId(span_id),
+                kind: FormatterEventKind::Enter,
+                context: &context,
+            },
+            flags,
+        );
+    }
+
+    #[inline]
+    fn exit_span(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context) {
+        let mut inner = self.0.lock();
+        let inner = &mut *inner;
+
+        let flags = *inner.config.read();
+
+        inner.log_entry(
+            &Entry {
+                descriptor,
+                args: &ArgsSlot(Some(())),
                 parent_span_id: MaybeKnownSpanId::Unknown,
                 span_id: KnownSpanId::SpanId(span_id),
-                kind: match span_kind {
-                    SpanKind::Nested => FormatterEventKind::NestedExit,
-                    SpanKind::Detached => FormatterEventKind::DetachedExit,
-                },
+                kind: FormatterEventKind::Exit,
                 context: &context,
             },
             flags,
@@ -532,7 +553,7 @@ where
             .behavior_flags
             .contains(flags::BehaviorFlags::CACHED_PARENT_SPAN_IDS)
         {
-            self.cache.remove_parent_span_id_on_span_exit(span_id);
+            inner.cache.remove_parent_span_id_on_span_exit(span_id);
         }
 
         if flags.derived_fields.intersects(
@@ -540,23 +561,20 @@ where
                 | flags::DerivedFields::SPAN_PATH_ID
                 | flags::DerivedFields::SPAN_PATH_NAME,
         ) {
-            self.cache.remove_parent_span_path_on_span_exit(span_id);
+            inner.cache.remove_parent_span_path_on_span_exit(span_id);
         }
     }
 
     #[inline]
-    fn enter_poll_span(
-        &mut self,
-        descriptor: &'static Descriptor,
-        span_id: SpanId,
-        context: Context,
-    ) {
-        let flags = *self.config.read();
+    fn enter_poll_span(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context) {
+        let mut inner = self.0.lock();
+        let inner = &mut *inner;
 
-        self.log_entry(
+        let flags = *inner.config.read();
+        inner.log_entry(
             &Entry {
                 descriptor,
-                args: &(),
+                args: &ArgsSlot(Some(())),
                 parent_span_id: MaybeKnownSpanId::Unknown,
                 span_id: KnownSpanId::SpanId(span_id),
                 kind: FormatterEventKind::TaskPoll,
@@ -568,17 +586,19 @@ where
 
     #[inline]
     fn pending_poll_span(
-        &mut self,
+        &self,
         descriptor: &'static Descriptor,
         span_id: SpanId,
         context: Context,
     ) {
-        let flags = *self.config.read();
+        let mut inner = self.0.lock();
+        let inner = &mut *inner;
 
-        self.log_entry(
+        let flags = *inner.config.read();
+        inner.log_entry(
             &Entry {
                 descriptor,
-                args: &(),
+                args: &ArgsSlot(Some(())),
                 parent_span_id: MaybeKnownSpanId::Unknown,
                 span_id: KnownSpanId::SpanId(span_id),
                 kind: FormatterEventKind::TaskPending,
@@ -589,293 +609,19 @@ where
     }
 
     #[inline]
-    fn ready_poll_span(
-        &mut self,
-        descriptor: &'static Descriptor,
-        span_id: SpanId,
-        context: Context,
-    ) {
-        let flags = *self.config.read();
+    fn ready_poll_span(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context) {
+        let mut inner = self.0.lock();
+        let inner = &mut *inner;
 
-        self.log_entry(
+        let flags = *inner.config.read();
+        inner.log_entry(
             &Entry {
                 descriptor,
-                args: &(),
+                args: &ArgsSlot(Some(())),
                 parent_span_id: MaybeKnownSpanId::Unknown,
                 span_id: KnownSpanId::SpanId(span_id),
                 kind: FormatterEventKind::TaskReady,
                 context: &context,
-            },
-            flags,
-        );
-    }
-}
-
-impl<F, Context> Handler<Context> for Pologger<F>
-where
-    F: Formatter,
-    Context: ContextArgs,
-{
-    type EnrichedContext = Context;
-
-    #[inline]
-    fn try_enable(
-        &self,
-        _descriptor: &'static Descriptor,
-        context: Context,
-    ) -> Option<Self::EnrichedContext> {
-        Some(context)
-    }
-
-    #[inline]
-    fn log<'a, Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        span_id: Option<SpanId>,
-        context: Context,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        let flags = *self.config.read();
-
-        let known_span_id = span_id.map_or(KnownSpanId::Root, KnownSpanId::SpanId);
-        self.parse_fn_meta_attr(descriptor, &args, flags);
-
-        self.log_entry(
-            &Entry {
-                descriptor,
-                args: &args,
-                parent_span_id: MaybeKnownSpanId::Unknown,
-                span_id: known_span_id,
-                kind: FormatterEventKind::Log,
-                context: &context,
-            },
-            flags,
-        );
-    }
-
-    #[inline]
-    fn enter_span<'a, Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: Context,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        let flags = *self.config.read();
-
-        self.parse_fn_meta_attr(descriptor, &args, flags);
-
-        if flags
-            .behavior_flags
-            .contains(flags::BehaviorFlags::CACHED_PARENT_SPAN_IDS)
-        {
-            self.cache
-                .cache_parent_span_id_on_span_enter(parent_span_id, span_id);
-        }
-
-        if flags.derived_fields.intersects(
-            flags::DerivedFields::SPAN_PATH_KIND
-                | flags::DerivedFields::SPAN_PATH_ID
-                | flags::DerivedFields::SPAN_PATH_NAME,
-        ) {
-            self.cache.cache_parent_span_path_on_span_enter(
-                Some(descriptor),
-                parent_span_id,
-                span_id,
-                span_kind.into(),
-            );
-        }
-
-        self.log_entry(
-            &Entry {
-                descriptor,
-                args: &args,
-                parent_span_id: parent_span_id
-                    .map_or(MaybeKnownSpanId::Root, MaybeKnownSpanId::SpanId),
-                span_id: KnownSpanId::SpanId(span_id),
-                kind: match span_kind {
-                    SpanKind::Nested => FormatterEventKind::NestedEnter,
-                    SpanKind::Detached => FormatterEventKind::DetachedEnter,
-                },
-
-                context: &context,
-            },
-            flags,
-        );
-    }
-
-    #[inline]
-    fn log_static<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        span_id: Option<SpanId>,
-        context: Context,
-    ) where
-        Args: StaticLogArgs,
-    {
-        let flags = *self.config.read();
-
-        let known_span_id = span_id.map_or(KnownSpanId::Root, KnownSpanId::SpanId);
-        self.parse_static_fn_meta_attr(descriptor, &args, flags);
-
-        self.log_entry(
-            &Entry {
-                descriptor,
-                args: &args,
-                parent_span_id: MaybeKnownSpanId::Unknown,
-                span_id: known_span_id,
-                kind: FormatterEventKind::Log,
-                context: &context,
-            },
-            flags,
-        );
-    }
-
-    #[inline]
-    fn enter_span_static<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: Context,
-    ) where
-        Args: StaticLogArgs,
-    {
-        let flags = *self.config.read();
-
-        self.parse_static_fn_meta_attr(descriptor, &args, flags);
-
-        if flags
-            .behavior_flags
-            .contains(flags::BehaviorFlags::CACHED_PARENT_SPAN_IDS)
-        {
-            self.cache
-                .cache_parent_span_id_on_span_enter(parent_span_id, span_id);
-        }
-
-        if flags.derived_fields.intersects(
-            flags::DerivedFields::SPAN_PATH_KIND
-                | flags::DerivedFields::SPAN_PATH_ID
-                | flags::DerivedFields::SPAN_PATH_NAME,
-        ) {
-            self.cache.cache_parent_span_path_on_span_enter(
-                Some(descriptor),
-                parent_span_id,
-                span_id,
-                span_kind.into(),
-            );
-        }
-
-        self.log_entry(
-            &Entry {
-                descriptor,
-                args: &args,
-                parent_span_id: parent_span_id
-                    .map_or(MaybeKnownSpanId::Root, MaybeKnownSpanId::SpanId),
-                span_id: KnownSpanId::SpanId(span_id),
-                kind: match span_kind {
-                    SpanKind::Nested => FormatterEventKind::NestedEnter,
-                    SpanKind::Detached => FormatterEventKind::DetachedEnter,
-                },
-
-                context: &context,
-            },
-            flags,
-        );
-    }
-}
-
-impl<F, Context> BorrowingHandler<Context> for Pologger<F>
-where
-    F: Formatter,
-    Context: ContextArgs,
-{
-    #[inline]
-    fn log_borrowed<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: &Args,
-        span_id: Option<SpanId>,
-        context: &Context,
-    ) where
-        Args: StaticLogArgs,
-    {
-        let flags = *self.config.read();
-
-        let known_span_id = span_id.map_or(KnownSpanId::Root, KnownSpanId::SpanId);
-
-        self.log_entry(
-            &Entry {
-                descriptor,
-                args,
-                parent_span_id: MaybeKnownSpanId::Unknown,
-                span_id: known_span_id,
-                kind: FormatterEventKind::Log,
-                context,
-            },
-            flags,
-        );
-    }
-
-    #[inline]
-    fn enter_span_borrowed<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: &Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: &Context,
-    ) where
-        Args: StaticLogArgs,
-    {
-        let flags = *self.config.read();
-
-        self.parse_static_fn_meta_attr(descriptor, args, flags);
-
-        if flags
-            .behavior_flags
-            .contains(flags::BehaviorFlags::CACHED_PARENT_SPAN_IDS)
-        {
-            self.cache
-                .cache_parent_span_id_on_span_enter(parent_span_id, span_id);
-        }
-
-        if flags.derived_fields.intersects(
-            flags::DerivedFields::SPAN_PATH_KIND
-                | flags::DerivedFields::SPAN_PATH_ID
-                | flags::DerivedFields::SPAN_PATH_NAME,
-        ) {
-            self.cache.cache_parent_span_path_on_span_enter(
-                Some(descriptor),
-                parent_span_id,
-                span_id,
-                span_kind.into(),
-            );
-        }
-
-        self.log_entry(
-            &Entry {
-                descriptor,
-                args,
-                parent_span_id: parent_span_id
-                    .map_or(MaybeKnownSpanId::Root, MaybeKnownSpanId::SpanId),
-                span_id: KnownSpanId::SpanId(span_id),
-                kind: match span_kind {
-                    SpanKind::Nested => FormatterEventKind::NestedEnter,
-                    SpanKind::Detached => FormatterEventKind::DetachedEnter,
-                },
-
-                context,
             },
             flags,
         );
@@ -907,7 +653,7 @@ where
 {
     #[inline]
     fn log_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         span_id: Option<SpanId>,
@@ -916,9 +662,11 @@ where
         Desc: ExternalDescriptor,
         Args: ExternalArgs,
     {
-        let flags = *self.config.read();
+        let mut inner = self.0.lock();
+        let inner = &mut *inner;
 
-        self.log_external_entry(
+        let flags = *inner.config.read();
+        inner.log_external_entry(
             &ExternalEntry {
                 descriptor,
                 args,
@@ -933,7 +681,7 @@ where
 
     #[inline]
     fn new_span_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         parent_span_id: Option<SpanId>,
@@ -943,13 +691,17 @@ where
         Desc: ExternalDescriptor,
         Args: ExternalArgs,
     {
-        let flags = *self.config.read();
+        let mut inner = self.0.lock();
+        let inner = &mut *inner;
+
+        let flags = *inner.config.read();
 
         if flags
             .behavior_flags
             .contains(flags::BehaviorFlags::CACHED_PARENT_SPAN_IDS)
         {
-            self.cache
+            inner
+                .cache
                 .cache_parent_span_id_on_span_enter(parent_span_id, span_id);
         }
 
@@ -957,7 +709,7 @@ where
             .derived_fields
             .intersects(flags::DerivedFields::SPAN_PATH_KIND | flags::DerivedFields::SPAN_PATH_ID)
         {
-            self.cache.cache_parent_span_path_on_span_enter(
+            inner.cache.cache_parent_span_path_on_span_enter(
                 None,
                 parent_span_id,
                 span_id,
@@ -965,7 +717,7 @@ where
             );
         }
 
-        self.log_external_entry(
+        inner.log_external_entry(
             &ExternalEntry {
                 descriptor,
                 args,
@@ -981,7 +733,7 @@ where
 
     #[inline]
     fn enter_span_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         parent_span_id: Option<SpanId>,
@@ -991,13 +743,17 @@ where
         Desc: ExternalDescriptor,
         Args: ExternalArgs,
     {
-        let flags = *self.config.read();
+        let mut inner = self.0.lock();
+        let inner = &mut *inner;
+
+        let flags = *inner.config.read();
 
         if flags
             .behavior_flags
             .contains(flags::BehaviorFlags::CACHED_PARENT_SPAN_IDS)
         {
-            self.cache
+            inner
+                .cache
                 .cache_parent_span_id_on_span_enter(parent_span_id, span_id);
         }
 
@@ -1005,7 +761,7 @@ where
             .derived_fields
             .intersects(flags::DerivedFields::SPAN_PATH_KIND | flags::DerivedFields::SPAN_PATH_ID)
         {
-            self.cache.cache_parent_span_path_on_span_enter(
+            inner.cache.cache_parent_span_path_on_span_enter(
                 None,
                 parent_span_id,
                 span_id,
@@ -1013,14 +769,14 @@ where
             );
         }
 
-        self.log_external_entry(
+        inner.log_external_entry(
             &ExternalEntry {
                 descriptor,
                 args,
                 parent_span_id: parent_span_id
                     .map_or(MaybeKnownSpanId::Root, MaybeKnownSpanId::SpanId),
                 span_id: KnownSpanId::SpanId(span_id),
-                kind: FormatterEventKind::DetachedEnter,
+                kind: FormatterEventKind::Enter,
                 context: &context,
             },
             flags,
@@ -1028,19 +784,22 @@ where
     }
 
     #[inline]
-    fn exit_span_external<Desc>(&mut self, descriptor: &Desc, span_id: SpanId, context: Context)
+    fn exit_span_external<Desc>(&self, descriptor: &Desc, span_id: SpanId, context: Context)
     where
         Desc: ExternalDescriptor,
     {
-        let flags = *self.config.read();
+        let mut inner = self.0.lock();
+        let inner = &mut *inner;
 
-        self.log_external_entry(
+        let flags = *inner.config.read();
+
+        inner.log_external_entry(
             &ExternalEntry {
                 descriptor,
                 args: &(),
                 parent_span_id: MaybeKnownSpanId::Unknown,
                 span_id: KnownSpanId::SpanId(span_id),
-                kind: FormatterEventKind::DetachedExit,
+                kind: FormatterEventKind::Exit,
                 context: &context,
             },
             flags,
@@ -1050,25 +809,27 @@ where
             .behavior_flags
             .contains(flags::BehaviorFlags::CACHED_PARENT_SPAN_IDS)
         {
-            self.cache.remove_parent_span_id_on_span_exit(span_id);
+            inner.cache.remove_parent_span_id_on_span_exit(span_id);
         }
 
         if flags
             .derived_fields
             .intersects(flags::DerivedFields::SPAN_PATH_KIND | flags::DerivedFields::SPAN_PATH_ID)
         {
-            self.cache.remove_parent_span_path_on_span_exit(span_id);
+            inner.cache.remove_parent_span_path_on_span_exit(span_id);
         }
     }
 
     #[inline]
-    fn close_span_external<Desc>(&mut self, descriptor: &Desc, span_id: SpanId, context: Context)
+    fn close_span_external<Desc>(&self, descriptor: &Desc, span_id: SpanId, context: Context)
     where
         Desc: ExternalDescriptor,
     {
-        let flags = *self.config.read();
+        let mut inner = self.0.lock();
+        let inner = &mut *inner;
 
-        self.log_external_entry(
+        let flags = *inner.config.read();
+        inner.log_external_entry(
             &ExternalEntry {
                 descriptor,
                 args: &(),
@@ -1083,7 +844,7 @@ where
 
     #[inline]
     fn record_span_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         span_id: SpanId,
@@ -1092,9 +853,11 @@ where
         Desc: ExternalDescriptor,
         Args: ExternalArgs,
     {
-        let flags = *self.config.read();
+        let mut inner = self.0.lock();
+        let inner = &mut *inner;
 
-        self.log_external_entry(
+        let flags = *inner.config.read();
+        inner.log_external_entry(
             &ExternalEntry {
                 descriptor,
                 args: &args,
@@ -1110,7 +873,7 @@ where
     #[expect(clippy::similar_names, reason = "better than alternatives")]
     #[inline]
     fn link_span_external<Desc>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         followed_span_id: SpanId,
         follower_span_id: SpanId,
@@ -1118,9 +881,11 @@ where
     ) where
         Desc: ExternalDescriptor,
     {
-        let flags = *self.config.read();
+        let mut inner = self.0.lock();
+        let inner = &mut *inner;
 
-        self.log_external_entry(
+        let flags = *inner.config.read();
+        inner.log_external_entry(
             &ExternalEntry {
                 descriptor,
                 args: &(),
@@ -1350,10 +1115,8 @@ fn is_event_enabled(kind: FormatterEventKind, flags: LoggerConfig) -> bool {
 
     let flag = match kind {
         FormatterEventKind::Log => flags::EventKinds::LOG,
-        FormatterEventKind::NestedEnter => flags::EventKinds::NESTED_ENTER,
-        FormatterEventKind::NestedExit => flags::EventKinds::NESTED_EXIT,
-        FormatterEventKind::DetachedEnter => flags::EventKinds::DETACHED_ENTER,
-        FormatterEventKind::DetachedExit => flags::EventKinds::DETACHED_EXIT,
+        FormatterEventKind::Enter => flags::EventKinds::ENTER,
+        FormatterEventKind::Exit => flags::EventKinds::EXIT,
         FormatterEventKind::TaskPoll => flags::EventKinds::TASK_POLL,
         FormatterEventKind::TaskPending => flags::EventKinds::TASK_PENDING,
         FormatterEventKind::TaskReady => flags::EventKinds::TASK_READY,
@@ -1765,10 +1528,8 @@ where
                 let last_kind = if is_last {
                     match event_kind {
                         FormatterEventKind::Log => None,
-                        FormatterEventKind::NestedEnter
-                        | FormatterEventKind::NestedExit
-                        | FormatterEventKind::DetachedEnter
-                        | FormatterEventKind::DetachedExit
+                        FormatterEventKind::Enter
+                        | FormatterEventKind::Exit
                         | FormatterEventKind::TaskPoll
                         | FormatterEventKind::TaskPending
                         | FormatterEventKind::TaskReady
@@ -1781,8 +1542,7 @@ where
                     None
                 };
                 let kind = last_kind.unwrap_or(match kind {
-                    SpanPathSpanKind::Nested => FormatterEventKind::NestedEnter,
-                    SpanPathSpanKind::Detached => FormatterEventKind::DetachedEnter,
+                    SpanPathSpanKind::Internal => FormatterEventKind::Enter,
                     SpanPathSpanKind::External => FormatterEventKind::ExternalNew,
                 });
 
@@ -1905,15 +1665,14 @@ where
 }
 
 #[inline]
-fn write_message<'a, F, Args, Context>(
+fn write_message<F, Context>(
     fmt: &mut F,
-    entry: &Entry<'_, Args, Context>,
+    entry: &Entry<'_, '_, Context>,
     flags: &LoggerConfig,
     cache: &Cache,
 ) -> Result<(), io::Error>
 where
     F: Formatter,
-    Args: DisplayableMixedArgs<'a>,
     Context: ContextArgs,
 {
     if !flags
@@ -1997,14 +1756,13 @@ where
 }
 
 #[inline]
-fn write_args<'a, F, Args, Context>(
+fn write_args<F, Context>(
     fmt: &mut F,
-    entry: &Entry<'_, Args, Context>,
+    entry: &Entry<'_, '_, Context>,
     flags: &LoggerConfig,
 ) -> Result<(), io::Error>
 where
     F: Formatter,
-    Args: DisplayableMixedArgs<'a>,
     Context: ContextArgs,
 {
     if !flags.site_fields.contains(flags::SiteFields::ARGUMENTS) {
@@ -2026,7 +1784,7 @@ where
         }
 
         let value = fmt::from_fn(|f| {
-            let result = entry.args.display_fmt_nth(f, param_idx);
+            let result = entry.args.dyn_display_fmt_nth(f, param_idx);
             result.unwrap_or(Ok(()))
         });
         fmt.begin_array()?;
@@ -2150,16 +1908,6 @@ const fn time_precision_from_flags(
     }
 }
 
-impl From<SpanKind> for SpanPathSpanKind {
-    #[inline]
-    fn from(span_kind: SpanKind) -> Self {
-        match span_kind {
-            SpanKind::Nested => Self::Nested,
-            SpanKind::Detached => Self::Detached,
-        }
-    }
-}
-
 #[expect(clippy::unwrap_used, reason = "okay in tests")]
 #[cfg(test)]
 mod tests {
@@ -2169,7 +1917,7 @@ mod tests {
     use std::time::SystemTime;
 
     use parking_lot::RwLock;
-    use polog::{Descriptor, Handler, Level, SpanId, SpanIdGenerator, log_descriptor_ref};
+    use polog::{ArgsSlot, Descriptor, Handler, Level, Logger, SpanId, log_descriptor_ref};
 
     use crate::logger::Entry;
     use crate::test_util::{assert_eq_with_wildcards, emit_handler_events};
@@ -2185,18 +1933,15 @@ mod tests {
         let formatter_config = Arc::new(RwLock::new(formatter_config));
         let formatter = TextFormatter::new(Vec::<u8>::new(), formatter_config);
 
-        let span_id_generator = Arc::new(SpanIdGenerator::new());
-        Pologger::new(span_id_generator, formatter, config)
+        Pologger::new(formatter, config)
     }
 
     #[test]
     fn test_logger_accessors() {
         let config = Arc::new(RwLock::new(LoggerConfig::default()));
-        let mut logger = new_pologger(config);
+        let handler = new_pologger(config);
 
-        let _unused: &TextFormatter<Vec<u8>> = logger.formatter();
-        let _unused: &mut TextFormatter<Vec<u8>> = logger.formatter_mut();
-        assert_eq!(*logger.config().read(), LoggerConfig::default());
+        assert_eq!(*handler.config().read(), LoggerConfig::default());
     }
 
     #[test]
@@ -2205,10 +1950,10 @@ mod tests {
         assert_eq!(LoggerConfig::default(), LoggerConfig::compact());
 
         let config = Arc::new(RwLock::new(LoggerConfig::compact()));
-        let mut logger = new_pologger(Arc::clone(&config));
+        let handler = new_pologger(Arc::clone(&config));
 
-        emit_handler_events(&mut logger);
-        let written = mem::take(logger.formatter_mut().writer_mut());
+        emit_handler_events(&handler);
+        let written = mem::take(handler.0.lock().formatter.writer_mut());
         assert_eq_with_wildcards(
             str::from_utf8(&written).unwrap(),
             "\
@@ -2228,8 +1973,8 @@ mod tests {
         );
 
         *config.write() = LoggerConfig::compact().with_task_poll_events();
-        emit_handler_events(&mut logger);
-        let written = mem::take(logger.formatter_mut().writer_mut());
+        emit_handler_events(&handler);
+        let written = mem::take(handler.0.lock().formatter.writer_mut());
         assert_eq_with_wildcards(
             str::from_utf8(&written).unwrap(),
             "\
@@ -2256,17 +2001,17 @@ mod tests {
     #[test]
     fn test_logger_compact_span_path() {
         let config = Arc::new(RwLock::new(LoggerConfig::compact_span_path()));
-        let logger = new_pologger(config);
-        let mut logger = polog_util::Shared::new(logger);
+        let handler = new_pologger(config);
+        let logger = Logger::new_concrete(handler);
 
-        let mut span1 = polog::info_span!(&mut logger, "span_1");
+        let mut span1 = polog::info_span!(&logger, "span_1");
         let mut span2 = polog::info_span!(&mut span1, "span_2");
         let span3 = polog::info_span!(&mut span2, "span_3");
         drop(span3);
         drop(span2);
         drop(span1);
 
-        let written = mem::take(logger.inner().lock().formatter_mut().writer_mut());
+        let written = mem::take(logger.handler().0.lock().formatter.writer_mut());
         assert_eq_with_wildcards(
             str::from_utf8(&written).unwrap(),
             "\
@@ -2283,18 +2028,18 @@ mod tests {
     #[test]
     fn test_logger_log_variants() {
         let config = Arc::new(RwLock::new(LoggerConfig::compact_span_path()));
-        let logger = new_pologger(config);
-        let mut logger = polog_util::Shared::new(logger);
+        let handler = new_pologger(config);
+        let logger = Logger::new_concrete(handler);
 
-        polog::info!(&mut logger; @fn);
-        let written = mem::take(logger.inner().lock().formatter_mut().writer_mut());
+        polog::info!(&logger; @fn);
+        let written = mem::take(logger.handler().0.lock().formatter.writer_mut());
         assert_eq_with_wildcards(
             str::from_utf8(&written).unwrap(),
             "????-??-??T??:??:??.??????Z INFO  pologger::logger::tests test_logger_log_variants\n",
         );
 
-        polog::info!(&mut logger);
-        let written = mem::take(logger.inner().lock().formatter_mut().writer_mut());
+        polog::info!(&logger);
+        let written = mem::take(logger.handler().0.lock().formatter.writer_mut());
         assert_eq_with_wildcards(
             str::from_utf8(&written).unwrap(),
             "????-??-??T??:??:??.??????Z INFO  pologger::logger::tests \
@@ -2312,18 +2057,18 @@ mod tests {
         config.behavior_flags &= !flags::BehaviorFlags::ALL;
 
         let config = Arc::new(RwLock::new(config));
-        let logger = new_pologger(Arc::clone(&config));
-        let mut logger = polog_util::Shared::new(logger);
+        let handler = new_pologger(Arc::clone(&config));
+        let logger = Logger::new_concrete(handler);
 
-        polog::trace!(&mut logger, "Message"; key1 = "value1", key2 = "value2");
-        polog::trace!(&mut logger, "Message"; key1 = "value1", key2 = "value2");
-        let written = mem::take(logger.inner().lock().formatter_mut().writer_mut());
+        polog::trace!(&logger, "Message"; key1 = "value1", key2 = "value2");
+        polog::trace!(&logger, "Message"; key1 = "value1", key2 = "value2");
+        let written = mem::take(logger.handler().0.lock().formatter.writer_mut());
         assert_eq_with_wildcards(str::from_utf8(&written).unwrap(), "\n\n");
 
         config.write().descriptor_fields |= flags::DescriptorFields::LEVEL;
-        polog::trace!(&mut logger, "Message"; key1 = "value1", key2 = "value2");
-        polog::trace!(&mut logger, "Message"; key1 = "value1", key2 = "value2");
-        let written = mem::take(logger.inner().lock().formatter_mut().writer_mut());
+        polog::trace!(&logger, "Message"; key1 = "value1", key2 = "value2");
+        polog::trace!(&logger, "Message"; key1 = "value1", key2 = "value2");
+        let written = mem::take(logger.handler().0.lock().formatter.writer_mut());
         assert_eq_with_wildcards(str::from_utf8(&written).unwrap(), "TRACE\nTRACE\n");
     }
 
@@ -2338,12 +2083,12 @@ mod tests {
         config.behavior_flags |= flags::BehaviorFlags::ALL;
 
         let config = Arc::new(RwLock::new(config));
-        let logger = new_pologger(config);
-        let mut logger = polog_util::Shared::new(logger);
+        let handler = new_pologger(config);
+        let logger = Logger::new_concrete(handler);
 
-        polog::info!(&mut logger, "Message"; key1 = "value1", key2 = "value2");
+        polog::info!(&logger, "Message"; key1 = "value1", key2 = "value2");
 
-        let written = mem::take(logger.inner().lock().formatter_mut().writer_mut());
+        let written = mem::take(logger.handler().0.lock().formatter.writer_mut());
         assert_eq_with_wildcards(
             str::from_utf8(&written).unwrap(),
             "\
@@ -2359,13 +2104,18 @@ mod tests {
 
         let config = LoggerConfig::new();
         let config = Arc::new(RwLock::new(config));
-        let mut logger = new_pologger(config);
+        let handler = new_pologger(config);
 
         let time = SystemTime::UNIX_EPOCH;
 
-        logger.log(INFO_DESC, (), None, (polog::Arg(time),));
+        handler.log(
+            INFO_DESC,
+            &mut ArgsSlot(Some(())),
+            None,
+            (polog::Arg(time),),
+        );
 
-        let written = mem::take(logger.formatter_mut().writer_mut());
+        let written = mem::take(handler.0.lock().formatter.writer_mut());
         assert_eq_with_wildcards(
             str::from_utf8(&written).unwrap(),
             "1970-01-01T00:00:00.000000Z root    root INFO  pologger::logger::tests Message\n",
@@ -2395,21 +2145,22 @@ mod tests {
         }
 
         let descriptor = polog::log_descriptor_ref!(Level::Info, "", keys: &["key1", "key2"]);
+        let mut args = ArgsSlot(Some((polog::Arg("value1"), polog::Arg("value2"))));
         let entry = Entry {
             descriptor,
-            args: &(polog::Arg("value1"), polog::Arg("value2")),
+            args: &mut args,
             parent_span_id: MaybeKnownSpanId::SpanId(SpanId(non_zero!(1))),
             span_id: KnownSpanId::SpanId(SpanId(non_zero!(2))),
-            kind: FormatterEventKind::NestedEnter,
+            kind: FormatterEventKind::Enter,
             context: &(),
         };
 
         let config = Arc::new(RwLock::new(LoggerConfig::compact()));
-        let mut logger = new_pologger(Arc::clone(&config));
-        let flags = *logger.config.read();
+        let logger = new_pologger(Arc::clone(&config));
+        let flags = *logger.0.lock().config.read();
 
-        logger.try_log_entry(&entry, flags).unwrap();
-        let written = mem::take(logger.formatter_mut().writer_mut());
+        logger.0.lock().try_log_entry(&entry, flags).unwrap();
+        let written = mem::take(logger.0.lock().formatter.writer_mut());
         let internal_len = written.len();
 
         #[cfg(not(miri))]
@@ -2425,12 +2176,11 @@ mod tests {
             let formatter_config = Arc::new(RwLock::new(formatter_config));
             let formatter = TextFormatter::new(SmallWriter(len), formatter_config);
 
-            let span_id_generator = Arc::new(SpanIdGenerator::new());
             let config = Arc::new(RwLock::new(LoggerConfig::compact()));
-            let mut logger = Pologger::new(span_id_generator, formatter, config);
-            let flags = *logger.config.read();
+            let logger = Pologger::new(formatter, config);
+            let flags = *logger.0.lock().config.read();
 
-            let result = logger.try_log_entry(&entry, flags);
+            let result = logger.0.lock().try_log_entry(&entry, flags);
             if len < internal_len {
                 assert!(result.is_err());
             } else {

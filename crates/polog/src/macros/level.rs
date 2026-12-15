@@ -39,26 +39,26 @@ macro_rules! define_level_macro {
         ///
         #[doc = concat!("```rust" $(, ",", $should_panic )? )]
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let mut logger = AcceptAll; // Enables args construction.
+        /// # let logger = AcceptAll; // Enables args construction.
         /// # {
-        /// let mut logger = polog::Discard;
+        /// let logger = polog::Discard;
         /// # }
         #[doc = concat!(
             "polog::", ::core::stringify!($macro),
-            "!(&mut logger, \"Message on ", stringify!($level), " level\");"
+            "!(&logger, \"Message on ", stringify!($level), " level\");"
         )]
         #[doc = "```"]
         ///
         #[doc = concat!("```rust" $(, ",", $should_panic )? )]
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let mut logger = AcceptAll; // Enables args construction.
+        /// # let logger = AcceptAll; // Enables args construction.
         /// # {
-        /// let mut logger = polog::Discard;
+        /// let logger = polog::Discard;
         /// # }
         /// let string = String::from("foo");
         /// let non_static_str_ref = string.as_str();
         #[doc = concat!("polog::", ::core::stringify!($macro), "!(")]
-        ///     &mut logger, "Message";
+        ///     &logger, "Message";
         ///     arg1 = "value",
         ///     arg2 = :t non_static_str_ref,
         ///     arg3 = ? (123, true, 'a')
@@ -137,26 +137,26 @@ macro_rules! define_level_macro {
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let mut logger = AcceptAll; // Enables args construction.
+        /// # let logger = AcceptAll; // Enables args construction.
         /// # {
-        /// let mut logger = polog::Discard;
+        /// let logger = polog::Discard;
         /// # }
         #[doc = concat!(
             "let logger = polog::", ::core::stringify!($macro),
-            "!(&mut logger, \"Message on ", stringify!($level), " level\");"
+            "!(&logger, \"Message on ", stringify!($level), " level\");"
         )]
         /// ```
         ///
         /// ```rust
         /// # use polog_test_helpers::accept_all::AcceptAll;
-        /// # let mut logger = AcceptAll; // Enables args construction.
+        /// # let logger = AcceptAll; // Enables args construction.
         /// # {
-        /// let mut logger = polog::Discard;
+        /// let logger = polog::Discard;
         /// # }
         /// let string = String::from("foo");
         /// let non_static_str_ref = string.as_str();
         #[doc = concat!("let logger = polog::", ::core::stringify!($macro), "!(")]
-        ///     &mut logger, "Message";
+        ///     &logger, "Message";
         ///     arg1 = "value",
         ///     arg2 = :t non_static_str_ref,
         ///     arg3 = ? (123, true, 'a')

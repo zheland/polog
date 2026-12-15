@@ -409,7 +409,7 @@ mod tests {
     use alloc::borrow::Cow;
     use core::panic::Location;
 
-    use polog::{Descriptor, DescriptorKind, Level, LevelFilter};
+    use polog::{Descriptor, DescriptorKind, Level, LevelFilter, Logger};
     use polog_test_helpers::tracker::Tracker;
 
     use crate::filters::{
@@ -609,98 +609,105 @@ mod tests {
     #[test]
     fn test_filters_max_level() {
         let tracker = Tracker::default();
-        let mut logger = Filter::new(tracker.clone(), MaxLevel(LevelFilter::Info));
+        let handler = Filter::new(tracker.clone(), MaxLevel(LevelFilter::Info));
+        let logger = Logger::new(handler);
 
-        polog::info!(&mut logger);
+        polog::info!(&logger);
         assert_eq!(tracker.take_events(), ["try_enable", "log"]);
-        polog::debug!(&mut logger);
+        polog::debug!(&logger);
         assert_eq!(tracker.take_events(), [""; 0]);
     }
 
     #[test]
     fn test_filters_const_max_level() {
         let tracker = Tracker::default();
-        let mut logger = Filter::new(
+        let handler = Filter::new(
             tracker.clone(),
             ConstMaxLevel::<{ LevelFilter::Info.into_u8() }>,
         );
+        let logger = Logger::new(handler);
 
-        polog::info!(&mut logger);
+        polog::info!(&logger);
         assert_eq!(tracker.take_events(), ["try_enable", "log"]);
-        polog::debug!(&mut logger);
+        polog::debug!(&logger);
         assert_eq!(tracker.take_events(), [""; 0]);
     }
 
     #[test]
     fn test_filters_target() {
         let tracker = Tracker::default();
-        let mut logger = Filter::new(tracker.clone(), Target("specific_target"));
+        let handler = Filter::new(tracker.clone(), Target("specific_target"));
+        let logger = Logger::new(handler);
 
-        polog::info!(&mut logger, target: "specific_target");
+        polog::info!(&logger, target: "specific_target");
         assert_eq!(tracker.take_events(), ["try_enable", "log"]);
-        polog::info!(&mut logger, target: "other");
+        polog::info!(&logger, target: "other");
         assert_eq!(tracker.take_events(), [""; 0]);
     }
 
     #[test]
     fn test_filters_target_prefix() {
         let tracker = Tracker::default();
-        let mut logger = Filter::new(tracker.clone(), TargetPrefix("app"));
+        let handler = Filter::new(tracker.clone(), TargetPrefix("app"));
+        let logger = Logger::new(handler);
 
-        polog::info!(&mut logger, target: "app");
+        polog::info!(&logger, target: "app");
         assert_eq!(tracker.take_events(), ["try_enable", "log"]);
-        polog::info!(&mut logger, target: "app::inner");
+        polog::info!(&logger, target: "app::inner");
         assert_eq!(tracker.take_events(), ["try_enable", "log"]);
-        polog::info!(&mut logger, target: "other");
+        polog::info!(&logger, target: "other");
         assert_eq!(tracker.take_events(), [""; 0]);
     }
 
     #[test]
     fn test_filters_not() {
         let tracker = Tracker::default();
-        let mut logger = Filter::new(tracker.clone(), Not(MaxLevel(LevelFilter::Info)));
+        let handler = Filter::new(tracker.clone(), Not(MaxLevel(LevelFilter::Info)));
+        let logger = Logger::new(handler);
 
-        polog::warn!(&mut logger);
+        polog::warn!(&logger);
         assert_eq!(tracker.take_events(), [""; 0]);
-        polog::info!(&mut logger);
+        polog::info!(&logger);
         assert_eq!(tracker.take_events(), [""; 0]);
-        polog::debug!(&mut logger);
+        polog::debug!(&logger);
         assert_eq!(tracker.take_events(), ["try_enable", "log"]);
     }
 
     #[test]
     fn test_filters_all() {
         let tracker = Tracker::default();
-        let mut logger = Filter::new(
+        let handler = Filter::new(
             tracker.clone(),
             All((MaxLevel(LevelFilter::Info), TargetPrefix("app"))),
         );
+        let logger = Logger::new(handler);
 
-        polog::info!(&mut logger, target: "app");
+        polog::info!(&logger, target: "app");
         assert_eq!(tracker.take_events(), ["try_enable", "log"]);
-        polog::trace!(&mut logger, target: "app");
+        polog::trace!(&logger, target: "app");
         assert_eq!(tracker.take_events(), [""; 0]);
-        polog::info!(&mut logger, target: "other");
+        polog::info!(&logger, target: "other");
         assert_eq!(tracker.take_events(), [""; 0]);
-        polog::trace!(&mut logger, target: "other");
+        polog::trace!(&logger, target: "other");
         assert_eq!(tracker.take_events(), [""; 0]);
     }
 
     #[test]
     fn test_filters_any() {
         let tracker = Tracker::default();
-        let mut logger = Filter::new(
+        let handler = Filter::new(
             tracker.clone(),
             Any((MaxLevel(LevelFilter::Info), TargetPrefix("app"))),
         );
+        let logger = Logger::new(handler);
 
-        polog::info!(&mut logger, target: "app");
+        polog::info!(&logger, target: "app");
         assert_eq!(tracker.take_events(), ["try_enable", "log"]);
-        polog::trace!(&mut logger, target: "app");
+        polog::trace!(&logger, target: "app");
         assert_eq!(tracker.take_events(), ["try_enable", "log"]);
-        polog::info!(&mut logger, target: "other");
+        polog::info!(&logger, target: "other");
         assert_eq!(tracker.take_events(), ["try_enable", "log"]);
-        polog::trace!(&mut logger, target: "other");
+        polog::trace!(&logger, target: "other");
         assert_eq!(tracker.take_events(), [""; 0]);
     }
 
@@ -708,12 +715,14 @@ mod tests {
     fn test_filters_always_and_never2() {
         let tracker = Tracker::default();
 
-        let mut logger = Filter::new(tracker.clone(), Always);
-        polog::trace!(&mut logger, "Always");
+        let handler = Filter::new(tracker.clone(), Always);
+        let logger = Logger::new(handler);
+        polog::trace!(&logger, "Always");
         assert_eq!(tracker.take_events(), ["try_enable", "log"]);
 
-        let mut logger = Filter::new(tracker.clone(), Never);
-        polog::trace!(&mut logger, "Never");
+        let handler = Filter::new(tracker.clone(), Never);
+        let logger = Logger::new(handler);
+        polog::trace!(&logger, "Never");
         assert_eq!(tracker.take_events(), [""; 0]);
     }
 

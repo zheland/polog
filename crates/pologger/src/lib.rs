@@ -70,15 +70,15 @@
 //! # use log_0_4 as log;
 //! # use slog_2 as slog;
 //! # use tracing_0_1 as tracing;
-//! let (mut logger, config) =
+//! let (logger, config) =
 //!     pologger::OffThreadLoggerBuilder::stderr_text("debug,foo=info,bar=trace")
 //!         .build()
 //!         .expect("failed to build off-thread logger");
 //!
-//! polog::info!(&mut logger, "Message 1"); // Printed.
-//! polog::trace!(&mut logger, "Message 2"); // Filtered out.
-//! polog::trace!(&mut logger, target: "foo", "Message 3"); // Filtered out.
-//! polog::trace!(&mut logger, target: "bar", "Message 4"); // Printed.
+//! polog::info!(&logger, "Message 1"); // Printed.
+//! polog::trace!(&logger, "Message 2"); // Filtered out.
+//! polog::trace!(&logger, target: "foo", "Message 3"); // Filtered out.
+//! polog::trace!(&logger, target: "bar", "Message 4"); // Printed.
 //!
 //! // Example of bridging events from other logging systems.
 //! logger.register_as_global_log_logger().unwrap();
@@ -96,7 +96,7 @@
 //! config.update_global_tracing_interest_cache();
 //!
 //! // Example of using multiple logging facades.
-//! polog::trace!(&mut logger, "Message 5"); // Printed.
+//! polog::trace!(&logger, "Message 5"); // Printed.
 //! log::info!("Hello from log"); // Printed.
 //! tracing::event!(tracing::Level::INFO, "Hello from tracing"); // Printed.
 //! slog::info!(slog_logger, "Hello from slog"; "key" => "value"); // Printed.
@@ -105,7 +105,7 @@
 //!
 //! The logger returned by `build` is an [`OffThreadLogger`], which
 //! implements [`polog::Logger`].
-//! Every `polog` macro accepts `&mut logger` directly.
+//! Every `polog` macro accepts `&logger` directly.
 //! The worker thread is owned by the logger and is joined on drop.
 //!
 //! [`OffThreadLoggerConfig`] shares three `Arc<RwLock<...>>` handles with
@@ -172,7 +172,7 @@
 //!
 //! let handler = polog_util::Filter::new(handler, filter);
 //!
-//! let mut logger = polog_util::Enricher::new(handler, polog_util::SystemTimeEnricherFn);
+//! let logger = polog_util::Enricher::new(handler, polog_util::SystemTimeEnricherFn);
 //!
 //! LogBridge::new(logger.clone())
 //!     .try_install_global()
@@ -182,7 +182,7 @@
 //!     .unwrap();
 //! let slog_logger = SlogBridge::new(logger.clone()).into_slog_logger();
 //!
-//! polog::info!(&mut logger, "Hello from pologger"; key = "value");
+//! polog::info!(&logger, "Hello from pologger"; key = "value");
 //! log::info!("Hello from log");
 //! tracing::event!(tracing::Level::INFO, "Hello from tracing");
 //! slog::info!(slog_logger, "Hello from slog"; "key" => "value");
@@ -493,10 +493,10 @@
 //! IDs:
 //!
 //! ```rust
-//! # let mut logger = polog::Discard;
+//! # let logger = polog::Discard;
 //! # let request_id = 123;
 //! # let user_id = 234;
-//! let mut logger = polog::info_span!(&mut logger, "request"; request_id, user_id);
+//! let logger = polog::info_span!(&logger, "request"; request_id, user_id);
 //! ```
 //!
 //! The IDs appear in the span's entry and exit lines under `args`.
@@ -613,4 +613,4 @@ pub use formatters::*;
 pub use logger::*;
 pub use off_thread::*;
 /// A re-export of `parking_lot::RwLock`.
-pub use parking_lot::RwLock;
+pub use parking_lot::{Mutex, RwLock};

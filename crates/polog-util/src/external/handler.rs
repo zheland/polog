@@ -473,6 +473,21 @@ macro_rules! propagate_external_handler_impl {
 }
 
 propagate_base_external_handler_impl!(
+    impl (H) BaseExternalHandler for &H
+    where (H: ?Sized + BaseExternalHandler),
+    impl (H) self => **self
+);
+
+propagate_external_handler_impl!(
+    impl (H, Context) ExternalHandler<Context> for &H
+    where (
+        H: ?Sized + ExternalHandler<Context>,
+        Context: ContextArgs,
+    ),
+    impl (H) self => **self
+);
+
+propagate_base_external_handler_impl!(
     impl (H) BaseExternalHandler for &mut H
     where (H: ?Sized + BaseExternalHandler),
     impl (H) self => **self

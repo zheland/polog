@@ -2,6 +2,7 @@
 #![allow(unused_crate_dependencies, reason = "okay in tests")]
 #![expect(clippy::unwrap_used, reason = "okay in tests")]
 
+use polog::Logger;
 use polog_test_helpers::check_handler;
 use polog_util::bridges::log_0_4::LogBridge;
 use polog_util::delegators::log_0_4::{ViaLog, ViaLogFlags};
@@ -12,13 +13,13 @@ use polog_util_test_helpers::tracker::Tracker;
 fn test_log_global() {
     let tracker = Tracker::default();
     tracker.set_details_enabled(true);
-    LogBridge::new(Logger::new(tracker.clone()))
+    LogBridge::new(Logger::new_concrete(tracker.clone()))
         .try_install_global()
         .unwrap();
 
-    let mut logger = Logger::new(ViaLog::new(log_0_4::logger(), ViaLogFlags::all()));
+    let logger = Logger::new_concrete(ViaLog::new(log_0_4::logger(), ViaLogFlags::all()));
 
-    polog::info!(&mut logger, "Info"; key = "value");
+    polog::info!(&logger, "Info"; key = "value");
     assert_eq!(
         tracker.take_details(),
         &[
@@ -29,7 +30,7 @@ fn test_log_global() {
         ]
     );
 
-    let span = polog::info_span!(&mut logger, "Span"; foo = "bar");
+    let span = polog::info_span!(&logger, "Span"; foo = "bar");
     assert_eq!(
         tracker.take_details(),
         &[
@@ -76,5 +77,5 @@ fn test_log_global() {
 
     check_handler::check_basic_handler_fns(logger.handler());
     check_handler::check_basic_logger_fns(&logger);
-    check_external_handler::check_external_handler_fns(&logger);
+    check_external_handler::check_external_handler_fns(logger.handler());
 }

@@ -1,7 +1,4 @@
-use polog::{
-    BaseHandler, BorrowingHandler, ContextArgs, Descriptor, Handler, LevelFilter, LogArgs,
-    SharedHandler, SpanId, SpanKind, StaticLogArgs,
-};
+use polog::{BaseHandler, ContextArgs, Descriptor, DynLogArgs, Handler, LevelFilter, SpanId};
 
 use crate::{BaseExternalHandler, ExternalArgs, ExternalDescriptor, ExternalHandler};
 
@@ -119,20 +116,21 @@ where
 impl<H, F> BaseHandler for Filter<H, F>
 where
     H: BaseHandler,
+    F: FilterFn,
 {
     #[inline]
-    fn span_id_generator(&self) -> SpanId {
-        H::span_id_generator(&self.handler)
+    fn is_enabled(&self, descriptor: &'static Descriptor) -> bool {
+        self.filter.is_enabled(descriptor) && H::is_enabled(&self.handler, descriptor)
     }
 
     #[inline]
-    fn flush_blocking(&mut self) {
-        H::flush_blocking(&mut self.handler);
+    fn flush_blocking(&self) {
+        H::flush_blocking(&self.handler);
     }
 
     #[inline]
-    fn flush_on_panic(&mut self) {
-        H::flush_on_panic(&mut self.handler);
+    fn flush_on_panic(&self) {
+        H::flush_on_panic(&self.handler);
     }
 
     #[inline]
@@ -145,8 +143,8 @@ where
     }
 
     #[inline]
-    fn panic(&mut self, descriptor: &'static Descriptor, span_id: Option<SpanId>) -> ! {
-        H::panic(&mut self.handler, descriptor, span_id);
+    fn panic(&self, descriptor: &'static Descriptor, span_id: Option<SpanId>) -> ! {
+        H::panic(&self.handler, descriptor, span_id);
     }
 }
 
@@ -157,190 +155,59 @@ where
     Context: ContextArgs,
 {
     #[inline]
-    fn exit_span(
-        &mut self,
+    fn log(
+        &self,
         descriptor: &'static Descriptor,
-        span_id: SpanId,
-        span_kind: SpanKind,
+        args: &mut (dyn '_ + DynLogArgs<'_>),
+        span_id: Option<SpanId>,
         context: Context,
     ) {
-        H::exit_span(&mut self.handler, descriptor, span_id, span_kind, context);
+        H::log(&self.handler, descriptor, args, span_id, context);
     }
 
     #[inline]
-    fn enter_poll_span(
-        &mut self,
+    fn enter_span(
+        &self,
         descriptor: &'static Descriptor,
+        args: &mut (dyn '_ + DynLogArgs<'_>),
+        parent_span_id: Option<SpanId>,
         span_id: SpanId,
         context: Context,
     ) {
-        H::enter_poll_span(&mut self.handler, descriptor, span_id, context);
+        H::enter_span(
+            &self.handler,
+            descriptor,
+            args,
+            parent_span_id,
+            span_id,
+            context,
+        );
+    }
+
+    #[inline]
+    fn exit_span(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context) {
+        H::exit_span(&self.handler, descriptor, span_id, context);
+    }
+
+    #[inline]
+    fn enter_poll_span(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context) {
+        H::enter_poll_span(&self.handler, descriptor, span_id, context);
     }
 
     #[inline]
     fn pending_poll_span(
-        &mut self,
-        descriptor: &'static Descriptor,
-        span_id: SpanId,
-        context: Context,
-    ) {
-        H::pending_poll_span(&mut self.handler, descriptor, span_id, context);
-    }
-
-    #[inline]
-    fn ready_poll_span(
-        &mut self,
-        descriptor: &'static Descriptor,
-        span_id: SpanId,
-        context: Context,
-    ) {
-        H::ready_poll_span(&mut self.handler, descriptor, span_id, context);
-    }
-}
-
-impl<H, F, Context> Handler<Context> for Filter<H, F>
-where
-    H: Handler<Context>,
-    F: FilterFn,
-    Context: ContextArgs,
-{
-    type EnrichedContext = H::EnrichedContext;
-
-    #[inline]
-    fn try_enable(
         &self,
         descriptor: &'static Descriptor,
+        span_id: SpanId,
         context: Context,
-    ) -> Option<Self::EnrichedContext> {
-        if self.filter.is_enabled(descriptor) {
-            H::try_enable(&self.handler, descriptor, context)
-        } else {
-            None
-        }
+    ) {
+        H::pending_poll_span(&self.handler, descriptor, span_id, context);
     }
 
     #[inline]
-    fn log<'a, Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        span_id: Option<SpanId>,
-        context: Self::EnrichedContext,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        H::log(&mut self.handler, descriptor, args, span_id, context);
+    fn ready_poll_span(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context) {
+        H::ready_poll_span(&self.handler, descriptor, span_id, context);
     }
-
-    #[inline]
-    fn enter_span<'a, Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: Self::EnrichedContext,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        H::enter_span(
-            &mut self.handler,
-            descriptor,
-            args,
-            parent_span_id,
-            span_id,
-            span_kind,
-            context,
-        );
-    }
-
-    #[inline]
-    fn log_static<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        span_id: Option<SpanId>,
-        context: Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        H::log_static(&mut self.handler, descriptor, args, span_id, context);
-    }
-
-    #[inline]
-    fn enter_span_static<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        H::enter_span_static(
-            &mut self.handler,
-            descriptor,
-            args,
-            parent_span_id,
-            span_id,
-            span_kind,
-            context,
-        );
-    }
-}
-
-impl<H, F, Context> BorrowingHandler<Context> for Filter<H, F>
-where
-    H: BorrowingHandler<Context>,
-    F: FilterFn,
-    Context: ContextArgs,
-{
-    #[inline]
-    fn log_borrowed<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: &Args,
-        span_id: Option<SpanId>,
-        context: &Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        H::log_borrowed(&mut self.handler, descriptor, args, span_id, context);
-    }
-
-    #[inline]
-    fn enter_span_borrowed<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: &Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: &Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        H::enter_span_borrowed(
-            &mut self.handler,
-            descriptor,
-            args,
-            parent_span_id,
-            span_id,
-            span_kind,
-            context,
-        );
-    }
-}
-
-impl<H, F, Context> SharedHandler<Context> for Filter<H, F>
-where
-    H: SharedHandler<Context>,
-    F: 'static + Send + Sync + Clone + FilterFn,
-    Context: ContextArgs,
-{
 }
 
 impl<H, F> BaseExternalHandler for Filter<H, F>
@@ -373,7 +240,7 @@ where
 {
     #[inline]
     fn log_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         span_id: Option<SpanId>,
@@ -382,12 +249,12 @@ where
         Desc: ExternalDescriptor,
         Args: ExternalArgs,
     {
-        H::log_external(&mut self.handler, descriptor, args, span_id, context);
+        H::log_external(&self.handler, descriptor, args, span_id, context);
     }
 
     #[inline]
     fn new_span_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         parent_span_id: Option<SpanId>,
@@ -398,7 +265,7 @@ where
         Args: ExternalArgs,
     {
         H::new_span_external(
-            &mut self.handler,
+            &self.handler,
             descriptor,
             args,
             parent_span_id,
@@ -409,7 +276,7 @@ where
 
     #[inline]
     fn enter_span_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         parent_span_id: Option<SpanId>,
@@ -420,7 +287,7 @@ where
         Args: ExternalArgs,
     {
         H::enter_span_external(
-            &mut self.handler,
+            &self.handler,
             descriptor,
             args,
             parent_span_id,
@@ -430,24 +297,24 @@ where
     }
 
     #[inline]
-    fn exit_span_external<Desc>(&mut self, descriptor: &Desc, span_id: SpanId, context: Context)
+    fn exit_span_external<Desc>(&self, descriptor: &Desc, span_id: SpanId, context: Context)
     where
         Desc: ExternalDescriptor,
     {
-        H::exit_span_external(&mut self.handler, descriptor, span_id, context);
+        H::exit_span_external(&self.handler, descriptor, span_id, context);
     }
 
     #[inline]
-    fn close_span_external<Desc>(&mut self, descriptor: &Desc, span_id: SpanId, context: Context)
+    fn close_span_external<Desc>(&self, descriptor: &Desc, span_id: SpanId, context: Context)
     where
         Desc: ExternalDescriptor,
     {
-        H::close_span_external(&mut self.handler, descriptor, span_id, context);
+        H::close_span_external(&self.handler, descriptor, span_id, context);
     }
 
     #[inline]
     fn record_span_external<Desc, Args>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         args: &Args,
         span_id: SpanId,
@@ -456,13 +323,13 @@ where
         Desc: ExternalDescriptor,
         Args: ExternalArgs,
     {
-        H::record_span_external(&mut self.handler, descriptor, args, span_id, context);
+        H::record_span_external(&self.handler, descriptor, args, span_id, context);
     }
 
     #[expect(clippy::similar_names, reason = "better than alternatives")]
     #[inline]
     fn link_span_external<Desc>(
-        &mut self,
+        &self,
         descriptor: &Desc,
         followed_span_id: SpanId,
         follower_span_id: SpanId,
@@ -471,7 +338,7 @@ where
         Desc: ExternalDescriptor,
     {
         H::link_span_external(
-            &mut self.handler,
+            &self.handler,
             descriptor,
             followed_span_id,
             follower_span_id,
@@ -515,7 +382,7 @@ where
 #[cfg(test)]
 mod tests {
     use polog::{
-        BaseHandler, BorrowingHandler, Descriptor, Handler, Level, LevelFilter, SpanKind,
+        ArgsSlot, Descriptor, Handler, Level, LevelFilter, Logger, SpanIdGenerator,
         log_descriptor_ref,
     };
     use polog_test_helpers::panic::catch_unwind_on_thread;
@@ -528,12 +395,14 @@ mod tests {
     fn test_filter_accepts_and_rejects() {
         let tracker = Tracker::default();
 
-        let mut logger = Filter::new(tracker.clone(), Always);
-        polog::info!(&mut logger, "Message");
+        let handler = Filter::new(tracker.clone(), Always);
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
         assert_eq!(tracker.take_events(), ["try_enable", "log"]);
 
-        let mut logger = Filter::new(tracker.clone(), Never);
-        polog::info!(&mut logger, "Message");
+        let handler = Filter::new(tracker.clone(), Never);
+        let logger = Logger::new(handler);
+        polog::info!(&logger, "Message");
         assert_eq!(tracker.take_events(), [""; 0]);
     }
 
@@ -541,15 +410,16 @@ mod tests {
     fn test_filter_closure() {
         let tracker = Tracker::default();
         let filter = |d: &'static Descriptor| d.level == Level::Info;
-        let mut logger = Filter::new(tracker.clone(), filter);
+        let handler = Filter::new(tracker.clone(), filter);
+        let logger = Logger::new(handler);
 
-        polog::warn!(&mut logger, "Message");
+        polog::warn!(&logger, "Message");
         assert_eq!(tracker.take_events(), [""; 0]);
 
-        polog::info!(&mut logger, "Message");
+        polog::info!(&logger, "Message");
         assert_eq!(tracker.take_events(), ["try_enable", "log"]);
 
-        polog::debug!(&mut logger, "Message");
+        polog::debug!(&logger, "Message");
         assert_eq!(tracker.take_events(), [""; 0]);
 
         assert_eq!(FilterFn::max_level(&filter), LevelFilter::ALL);
@@ -560,20 +430,16 @@ mod tests {
         const TRACE_DESC: &Descriptor = log_descriptor_ref!(Level::Trace, "Trace message");
 
         let tracker = Tracker::default();
-        let mut logger = Filter::new(tracker.clone(), Always);
-        let span_id = logger.span_id_generator();
+        let handler = Filter::new(tracker.clone(), Always);
+        let span_id_generator = SpanIdGenerator::new();
+        let span_id = span_id_generator.generate();
         assert_eq!(tracker.take_events(), ["generate_span_id"]);
 
-        logger.log(TRACE_DESC, (), None, ());
-        logger.log_static(TRACE_DESC, (), None, ());
-        logger.log_borrowed(TRACE_DESC, &(), None, &());
-        logger.log(TRACE_DESC, (), None, ());
-        logger.enter_span(TRACE_DESC, (), None, span_id, SpanKind::Nested, ());
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
-        logger.enter_span_static(TRACE_DESC, (), None, span_id, SpanKind::Nested, ());
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
-        logger.enter_span_borrowed(TRACE_DESC, &(), None, span_id, SpanKind::Nested, &());
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
+        handler.log(TRACE_DESC, &mut ArgsSlot(Some(())), None, ());
+        handler.enter_span(TRACE_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
+        handler.exit_span(TRACE_DESC, span_id, ());
+        handler.exit_span(TRACE_DESC, span_id, ());
+        handler.exit_span(TRACE_DESC, span_id, ());
         assert_eq!(
             tracker.take_events(),
             [
@@ -590,12 +456,12 @@ mod tests {
             ]
         );
 
-        logger.enter_span(TRACE_DESC, (), None, span_id, SpanKind::Nested, ());
-        logger.enter_poll_span(TRACE_DESC, span_id, ());
-        logger.pending_poll_span(TRACE_DESC, span_id, ());
-        logger.enter_poll_span(TRACE_DESC, span_id, ());
-        logger.ready_poll_span(TRACE_DESC, span_id, ());
-        logger.exit_span(TRACE_DESC, span_id, SpanKind::Nested, ());
+        handler.enter_span(TRACE_DESC, &mut ArgsSlot(Some(())), None, span_id, ());
+        handler.enter_poll_span(TRACE_DESC, span_id, ());
+        handler.pending_poll_span(TRACE_DESC, span_id, ());
+        handler.enter_poll_span(TRACE_DESC, span_id, ());
+        handler.ready_poll_span(TRACE_DESC, span_id, ());
+        handler.exit_span(TRACE_DESC, span_id, ());
         assert_eq!(
             tracker.take_events(),
             [
@@ -614,12 +480,13 @@ mod tests {
         const BUG_DESC: &Descriptor = log_descriptor_ref!(Level::Bug, "Bug message");
 
         let tracker = Tracker::default();
-        let mut logger = Filter::new(tracker.clone(), Always);
+        let handler = Filter::new(tracker.clone(), Always);
+        let logger = Logger::new(handler);
 
         logger.flush_blocking();
         logger.flush_on_panic();
         assert_eq!(
-            logger.should_panic_on_bug(BUG_DESC, None),
+            logger.handler().should_panic_on_bug(BUG_DESC, None),
             cfg!(debug_assertions),
         );
         assert_eq!(
@@ -633,10 +500,11 @@ mod tests {
         const FATAL_DESC: &Descriptor = log_descriptor_ref!(Level::Fatal, "Fatal message");
 
         let tracker = Tracker::default();
-        let logger = Filter::new(tracker.clone(), Always);
+        let handler = Filter::new(tracker.clone(), Always);
+        let logger = Logger::new(handler);
 
-        let _unused = catch_unwind_on_thread(&logger, |mut logger| {
-            logger.panic(FATAL_DESC, None);
+        let _unused = catch_unwind_on_thread(|| {
+            logger.handler().panic(FATAL_DESC, None);
         })
         .unwrap_err();
         assert_eq!(tracker.take_events(), ["panic"]);

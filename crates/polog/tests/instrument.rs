@@ -5,13 +5,13 @@
 use polog::{Handler, Logger, PollInstrument};
 use polog_test_helpers::tracker::Tracker;
 
-async fn example<H>(mut logger: Logger<H>)
+async fn example<H>(logger: Logger<H>)
 where
     H: ?Sized + 'static + Send + Sync + Handler<()>,
 {
-    polog::info!(&mut logger, "Some warn!"; 3 * 4);
+    polog::info!(&logger, "Some warn!"; 3 * 4);
     tokio::task::yield_now().await;
-    polog::info!(&mut logger, "Another warn!"; 4 * 5);
+    polog::info!(&logger, "Another warn!"; 4 * 5);
 }
 
 #[tokio::test]

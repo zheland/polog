@@ -1,6 +1,7 @@
 #![expect(missing_docs, reason = "okay in tests")]
 #![allow(unused_crate_dependencies, reason = "okay in tests")]
 
+use polog::Logger;
 use polog_test_helpers::check_handler;
 use polog_util::bridges::slog_2::SlogBridge;
 use polog_util::delegators::slog_2::{ViaSlog, ViaSlogFlags};
@@ -11,11 +12,11 @@ use polog_util_test_helpers::tracker::Tracker;
 fn test_slog_global() {
     let tracker = Tracker::default();
     tracker.set_details_enabled(true);
-    let slog_logger = SlogBridge::new(Logger::new(tracker.clone())).into_slog_logger();
+    let slog_logger = SlogBridge::new(Logger::new_concrete(tracker.clone())).into_slog_logger();
 
-    let mut logger = Logger::new(ViaSlog::new(slog_logger.clone(), ViaSlogFlags::all()));
+    let logger = Logger::new_concrete(ViaSlog::new(slog_logger.clone(), ViaSlogFlags::all()));
 
-    polog::info!(&mut logger, "Info"; key = "value");
+    polog::info!(&logger, "Info"; key = "value");
     assert_eq!(
         tracker.take_details(),
         &[
@@ -24,7 +25,7 @@ fn test_slog_global() {
         ]
     );
 
-    let span = polog::info_span!(&mut logger, "Span"; key = "value");
+    let span = polog::info_span!(&logger, "Span"; key = "value");
     assert_eq!(
         tracker.take_details(),
         &[
@@ -51,5 +52,5 @@ fn test_slog_global() {
 
     check_handler::check_basic_handler_fns(logger.handler());
     check_handler::check_basic_logger_fns(&logger);
-    check_external_handler::check_external_handler_fns(&logger);
+    check_external_handler::check_external_handler_fns(logger.handler());
 }

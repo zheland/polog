@@ -463,7 +463,7 @@ mod tests {
     use alloc::{format, vec};
     use core::panic::Location;
 
-    use polog::{Descriptor, DescriptorKind, Level, LevelFilter};
+    use polog::{Descriptor, DescriptorKind, Level, LevelFilter, Logger};
     use polog_test_helpers::tracker::Tracker;
 
     use crate::{
@@ -704,12 +704,13 @@ mod tests {
     fn test_rules_applied() {
         let tracker = Tracker::default();
         let rules = FilterRules::parse("info,module=debug").unwrap().to_owning();
-        let mut logger = Filter::new(tracker.clone(), rules);
+        let handler = Filter::new(tracker.clone(), rules);
+        let logger = Logger::new(handler);
 
-        polog::info!(&mut logger, "Info");
+        polog::info!(&logger, "Info");
         assert_eq!(tracker.take_events(), ["try_enable", "log"]);
 
-        polog::debug!(&mut logger, "Debug");
+        polog::debug!(&logger, "Debug");
         assert_eq!(tracker.take_events(), [""; 0]);
     }
 

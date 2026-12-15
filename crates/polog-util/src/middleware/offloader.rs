@@ -18,11 +18,10 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use polog::{
-    BaseHandler, ContextArgs, Descriptor, Handler, Level, LevelFilter, SpanId, SpanIdGenerator,
-    TypeErasedLogArgs,
+    BaseHandler, ContextArgs, Descriptor, DynLogArgs, Handler, Level, LevelFilter, SharedLogArgs,
+    SharedLogArgsSlot, SpanId,
 };
 
-use crate::args::TypeErasedArgs;
 use crate::{
     BaseExternalHandler, ExternalArgs, ExternalDescriptor, ExternalHandler, TypeErasedExternalArgs,
     TypeErasedExternalDescriptor,
@@ -81,7 +80,6 @@ struct OffloaderInner<Context, CustomEvent> {
     receiver: crossbeam_channel::Receiver<Event<Context, CustomEvent>>,
     num_events_dropped: AtomicUsize,
     is_shutdown: AtomicBool,
-    span_id_generator: Arc<SpanIdGenerator>,
     backpressure_policy: OffloaderBackpressurePolicy,
     flush_interval: Option<Duration>,
     _context: PhantomData<fn(Context)>,
@@ -181,7 +179,6 @@ pub enum OffloaderBackpressurePolicy {
 #[inline]
 pub fn new_offloader<H, Context, CustomEvent, CustomHandler>(
     handler: H,
-    span_id_generator: Arc<SpanIdGenerator>,
     capacity: OffloaderCapacity,
     backpressure_policy: OffloaderBackpressurePolicy,
     flush_interval: Option<Duration>,
@@ -199,7 +196,6 @@ where
     };
     let inner = Arc::new(OffloaderInner::new(
         receiver,
-        span_id_generator,
         backpressure_policy,
         flush_interval,
     ));
@@ -325,7 +321,7 @@ impl<H, Context, CustomEvent, CustomHandler>
                             .inner
                             .flush_interval
                             .and_then(|interval| Instant::now().checked_add(interval));
-                        H::flush_blocking(&mut self.handler);
+                        H::flush_blocking(&self.handler);
                         continue;
                     }
                 },
@@ -340,11 +336,12 @@ impl<H, Context, CustomEvent, CustomHandler>
                     args,
                     context,
                 } => {
-                    if self.handler.is_enabled(descriptor, &context) {
+                    if self.handler.is_enabled(descriptor) {
+                        let mut args = SharedLogArgsSlot(Some(args));
                         <H as Handler<Context>>::log(
-                            &mut self.handler,
+                            &self.handler,
                             descriptor,
-                            args,
+                            &mut args,
                             span_id,
                             context,
                         );
@@ -356,14 +353,14 @@ impl<H, Context, CustomEvent, CustomHandler>
                     args,
                     parent_span_id,
                     span_id,
-                    span_kind,
                     context,
                 } => {
-                    if self.handler.is_enabled(descriptor, &context) {
+                    if self.handler.is_enabled(descriptor) {
+                        let mut args = SharedLogArgsSlot(Some(args));
                         <H as Handler<Context>>::enter_span(
-                            &mut self.handler,
+                            &self.handler,
                             descriptor,
-                            args,
+                            &mut args,
                             parent_span_id,
                             span_id,
                             context,
@@ -376,7 +373,6 @@ impl<H, Context, CustomEvent, CustomHandler>
                 Event::ExitSpan {
                     descriptor,
                     span_id,
-                    span_kind,
                     context,
                 } => {
                     if !disabled_spans.remove(&span_id) {
@@ -422,7 +418,7 @@ impl<H, Context, CustomEvent, CustomHandler>
                 } => {
                     if self.handler.is_enabled_external(&*descriptor) {
                         <H as ExternalHandler<Context>>::log_external(
-                            &mut self.handler,
+                            &self.handler,
                             &*descriptor,
                             &args,
                             span_id,
@@ -440,7 +436,7 @@ impl<H, Context, CustomEvent, CustomHandler>
                 } => {
                     if self.handler.is_enabled_external(&*descriptor) {
                         <H as ExternalHandler<Context>>::new_span_external(
-                            &mut self.handler,
+                            &self.handler,
                             &*descriptor,
                             &args,
                             parent_span_id,
@@ -461,7 +457,7 @@ impl<H, Context, CustomEvent, CustomHandler>
                 } => {
                     if self.handler.is_enabled_external(&*descriptor) {
                         <H as ExternalHandler<Context>>::enter_span_external(
-                            &mut self.handler,
+                            &self.handler,
                             &*descriptor,
                             &args,
                             parent_span_id,
@@ -576,7 +572,7 @@ impl<H, Context, CustomEvent, CustomHandler>
             );
             let args = polog::locate_and_parse_values!(num_events_dropped);
             let mut args = polog::ArgsSlot(Some(args));
-            if self.handler.is_enabled(descriptor, &()) {
+            if self.handler.is_enabled(descriptor) {
                 self.handler.log(descriptor, &mut args, None, ());
             }
         }
@@ -766,55 +762,6 @@ impl<Context, CustomEvent> OffloaderHandle<Context, CustomEvent> {
     }
 
     #[inline]
-    fn flush_blocking_by_ref(&self) {
-        // Prevent filling the channel if the worker is gone.
-        if self.inner.is_shutdown.load(atomic::Ordering::Acquire) {
-            self.notify_event_dropped();
-            return;
-        }
-
-        let (flushed_tx, flushed_rx) = oneshot::channel();
-        let result = self.sender.send(Event::FlushBlocking {
-            flushed: flushed_tx,
-        });
-        #[expect(clippy::single_match_else, reason = "explicit error matching")]
-        match result {
-            Ok(()) => {}
-            // The worker is gone. Drop the result silently.
-            Err(crossbeam_channel::SendError(..)) => {
-                self.notify_event_dropped();
-                return;
-            }
-        }
-
-        let result = flushed_rx.recv();
-        #[expect(clippy::single_match, reason = "explicit error matching")]
-        #[expect(clippy::match_same_arms, reason = "behavior comments")]
-        match result {
-            Ok(()) => {}
-            // The worker is gone. Nothing to wait.
-            Err(oneshot::RecvError { .. }) => {}
-        }
-    }
-
-    #[inline]
-    fn flush_on_panic_by_ref(&self) {
-        // Prevent filling the channel if the worker is gone.
-        if self.inner.is_shutdown.load(atomic::Ordering::Acquire) {
-            self.notify_event_dropped();
-            return;
-        }
-
-        #[cfg(feature = "offloader-support-tokio")]
-        if can_block_in_place() {
-            tokio::task::block_in_place(|| self.flush_on_panic_impl());
-            return;
-        }
-
-        self.flush_on_panic_impl();
-    }
-
-    #[inline]
     fn flush_on_panic_impl(&self) {
         let (flushed_tx, flushed_rx) = oneshot::channel();
         let mut msg = Event::FlushOnPanic {
@@ -860,9 +807,168 @@ impl<Context, CustomEvent> OffloaderHandle<Context, CustomEvent> {
             Err(oneshot::RecvError { .. }) => {}
         }
     }
+}
+
+impl OffloaderBackpressurePolicy {
+    /// Shorthand for `DropNewest { timeout: Duration::ZERO }`.
+    pub const DROP_NEWEST: Self = Self::DropNewest {
+        timeout: Duration::ZERO,
+    };
+
+    /// Shorthand for `DropOldest { timeout: Duration::ZERO }`
+    pub const DROP_OLDEST: Self = Self::DropOldest {
+        timeout: Duration::ZERO,
+    };
+}
+
+impl<Context, CustomEvent> OffloaderInner<Context, CustomEvent> {
+    #[inline]
+    fn new(
+        receiver: crossbeam_channel::Receiver<Event<Context, CustomEvent>>,
+        backpressure_policy: OffloaderBackpressurePolicy,
+        flush_interval: Option<Duration>,
+    ) -> Self {
+        Self {
+            receiver,
+            num_events_dropped: AtomicUsize::new(0),
+            is_shutdown: AtomicBool::new(false),
+            backpressure_policy,
+            flush_interval,
+            _context: PhantomData,
+        }
+    }
+}
+
+impl<H, Context, CustomEvent, CustomHandler> Drop
+    for OffloaderService<H, Context, CustomEvent, CustomHandler>
+{
+    #[inline]
+    fn drop(&mut self) {
+        self.inner
+            .is_shutdown
+            .store(true, atomic::Ordering::Release);
+    }
+}
+
+impl<Context, CustomEvent> BaseHandler for OffloaderHandle<Context, CustomEvent>
+where
+    Context: ContextArgs,
+{
+    #[inline]
+    fn is_enabled(&self, _descriptor: &'static Descriptor) -> bool {
+        // [`Handler::is_enabled`] on `Offload` always accepts the event.
+        //
+        // The full `is_enabled` check is still performed inside the worker,
+        // before the job is forwarded to the wrapped handler.
+        // This matches the semantics of a non-offloaded chain.
+        true
+    }
 
     #[inline]
-    fn exit_span_by_ref(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context) {
+    fn flush_blocking(&self) {
+        // Prevent filling the channel if the worker is gone.
+        if self.inner.is_shutdown.load(atomic::Ordering::Acquire) {
+            self.notify_event_dropped();
+            return;
+        }
+
+        let (flushed_tx, flushed_rx) = oneshot::channel();
+        let result = self.sender.send(Event::FlushBlocking {
+            flushed: flushed_tx,
+        });
+        #[expect(clippy::single_match_else, reason = "explicit error matching")]
+        match result {
+            Ok(()) => {}
+            // The worker is gone. Drop the result silently.
+            Err(crossbeam_channel::SendError(..)) => {
+                self.notify_event_dropped();
+                return;
+            }
+        }
+
+        let result = flushed_rx.recv();
+        #[expect(clippy::single_match, reason = "explicit error matching")]
+        #[expect(clippy::match_same_arms, reason = "behavior comments")]
+        match result {
+            Ok(()) => {}
+            // The worker is gone. Nothing to wait.
+            Err(oneshot::RecvError { .. }) => {}
+        }
+    }
+
+    #[inline]
+    fn flush_on_panic(&self) {
+        // Prevent filling the channel if the worker is gone.
+        if self.inner.is_shutdown.load(atomic::Ordering::Acquire) {
+            self.notify_event_dropped();
+            return;
+        }
+
+        #[cfg(feature = "offloader-support-tokio")]
+        if can_block_in_place() {
+            tokio::task::block_in_place(|| self.flush_on_panic_impl());
+            return;
+        }
+
+        self.flush_on_panic_impl();
+    }
+
+    // `should_panic_on_bug` and `panic` methods are intentionally left at their
+    // defaults.
+}
+
+impl<Context, CustomEvent> Handler<Context> for OffloaderHandle<Context, CustomEvent>
+where
+    Context: ContextArgs,
+{
+    #[inline]
+    fn log(
+        &self,
+        descriptor: &'static Descriptor,
+        args: &mut (dyn '_ + DynLogArgs<'_>),
+        span_id: Option<SpanId>,
+        context: Context,
+    ) {
+        let args = args.take_shared_displayable_args();
+        if let SharedLogArgsSlot(Some(args)) = args {
+            self.send_with_backpressure(
+                Event::Log {
+                    descriptor,
+                    args,
+                    span_id,
+                    context,
+                },
+                None,
+            );
+        }
+    }
+
+    #[inline]
+    fn enter_span(
+        &self,
+        descriptor: &'static Descriptor,
+        args: &mut (dyn '_ + DynLogArgs<'_>),
+        parent_span_id: Option<SpanId>,
+        span_id: SpanId,
+        context: Context,
+    ) {
+        let args = args.take_shared_displayable_args();
+        if let SharedLogArgsSlot(Some(args)) = args {
+            self.send_with_backpressure(
+                Event::EnterSpan {
+                    descriptor,
+                    args,
+                    parent_span_id,
+                    span_id,
+                    context,
+                },
+                None,
+            );
+        }
+    }
+
+    #[inline]
+    fn exit_span(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context) {
         self.send_with_backpressure(
             Event::ExitSpan {
                 descriptor,
@@ -874,12 +980,7 @@ impl<Context, CustomEvent> OffloaderHandle<Context, CustomEvent> {
     }
 
     #[inline]
-    fn enter_poll_span_by_ref(
-        &self,
-        descriptor: &'static Descriptor,
-        span_id: SpanId,
-        context: Context,
-    ) {
+    fn enter_poll_span(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context) {
         self.send_with_backpressure(
             Event::EnterPollSpan {
                 descriptor,
@@ -891,7 +992,7 @@ impl<Context, CustomEvent> OffloaderHandle<Context, CustomEvent> {
     }
 
     #[inline]
-    fn pending_poll_span_by_ref(
+    fn pending_poll_span(
         &self,
         descriptor: &'static Descriptor,
         span_id: SpanId,
@@ -908,12 +1009,7 @@ impl<Context, CustomEvent> OffloaderHandle<Context, CustomEvent> {
     }
 
     #[inline]
-    fn ready_poll_span_by_ref(
-        &self,
-        descriptor: &'static Descriptor,
-        span_id: SpanId,
-        context: Context,
-    ) {
+    fn ready_poll_span(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context) {
         self.send_with_backpressure(
             Event::ReadyPollSpan {
                 descriptor,
@@ -923,105 +1019,38 @@ impl<Context, CustomEvent> OffloaderHandle<Context, CustomEvent> {
             None,
         );
     }
+}
 
+impl<Context, CustomEvent> BaseExternalHandler for OffloaderHandle<Context, CustomEvent>
+where
+    Context: ContextArgs,
+{
     #[inline]
-    fn log_by_ref<'a, Args>(
-        &self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        span_id: Option<SpanId>,
-        context: Context,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        let args: TypeErasedLogArgs = TypeErasedArgs(Arc::new(args.into_sendable()));
-        self.send_with_backpressure(
-            Event::Log {
-                descriptor,
-                args,
-                span_id,
-                context,
-            },
-            None,
-        );
+    fn max_level_external(&self) -> LevelFilter {
+        LevelFilter::ALL
     }
 
     #[inline]
-    fn enter_span_by_ref<'a, Args>(
-        &self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: Context,
-    ) where
-        Args: LogArgs<'a>,
+    fn is_enabled_external<Desc>(&self, _descriptor: &Desc) -> bool
+    where
+        Desc: ExternalDescriptor,
     {
-        let args: TypeErasedLogArgs = TypeErasedArgs(Arc::new(args.into_sendable()));
-        self.send_with_backpressure(
-            Event::EnterSpan {
-                descriptor,
-                args,
-                parent_span_id,
-                span_id,
-                span_kind,
-                context,
-            },
-            None,
-        );
+        // [`Handler::is_enabled_external`] on `Offload` always accepts the
+        // event.
+        //
+        // The full `is_enabled_external` check is still performed inside the
+        // worker, before the job is forwarded to the wrapped handler.
+        // This matches the semantics of a non-offloaded chain.
+        true
     }
+}
 
+impl<Context, CustomEvent> ExternalHandler<Context> for OffloaderHandle<Context, CustomEvent>
+where
+    Context: ContextArgs,
+{
     #[inline]
-    fn log_static_by_ref<Args>(
-        &self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        span_id: Option<SpanId>,
-        context: Context,
-    ) where
-        Args: StaticLogArgs,
-    {
-        let args: TypeErasedLogArgs = TypeErasedArgs(Arc::new(args));
-        self.send_with_backpressure(
-            Event::Log {
-                descriptor,
-                args,
-                span_id,
-                context,
-            },
-            None,
-        );
-    }
-
-    #[inline]
-    fn enter_span_static_by_ref<Args>(
-        &self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: Context,
-    ) where
-        Args: StaticLogArgs,
-    {
-        let args: TypeErasedLogArgs = TypeErasedArgs(Arc::new(args));
-        self.send_with_backpressure(
-            Event::EnterSpan {
-                descriptor,
-                args,
-                parent_span_id,
-                span_id,
-                span_kind,
-                context,
-            },
-            None,
-        );
-    }
-
-    #[inline]
-    fn log_external_by_ref<Desc, Args>(
+    fn log_external<Desc, Args>(
         &self,
         descriptor: &Desc,
         args: &Args,
@@ -1045,7 +1074,7 @@ impl<Context, CustomEvent> OffloaderHandle<Context, CustomEvent> {
     }
 
     #[inline]
-    fn new_span_external_by_ref<Desc, Args>(
+    fn new_span_external<Desc, Args>(
         &self,
         descriptor: &Desc,
         args: &Args,
@@ -1071,7 +1100,7 @@ impl<Context, CustomEvent> OffloaderHandle<Context, CustomEvent> {
     }
 
     #[inline]
-    fn enter_span_external_by_ref<Desc, Args>(
+    fn enter_span_external<Desc, Args>(
         &self,
         descriptor: &Desc,
         args: &Args,
@@ -1097,7 +1126,7 @@ impl<Context, CustomEvent> OffloaderHandle<Context, CustomEvent> {
     }
 
     #[inline]
-    fn exit_span_external_by_ref<Desc>(&self, descriptor: Desc, span_id: SpanId, context: Context)
+    fn exit_span_external<Desc>(&self, descriptor: &Desc, span_id: SpanId, context: Context)
     where
         Desc: ExternalDescriptor,
     {
@@ -1113,7 +1142,7 @@ impl<Context, CustomEvent> OffloaderHandle<Context, CustomEvent> {
     }
 
     #[inline]
-    fn close_span_external_by_ref<Desc>(&self, descriptor: Desc, span_id: SpanId, context: Context)
+    fn close_span_external<Desc>(&self, descriptor: &Desc, span_id: SpanId, context: Context)
     where
         Desc: ExternalDescriptor,
     {
@@ -1129,7 +1158,7 @@ impl<Context, CustomEvent> OffloaderHandle<Context, CustomEvent> {
     }
 
     #[inline]
-    fn record_span_external_by_ref<Desc, Args>(
+    fn record_span_external<Desc, Args>(
         &self,
         descriptor: &Desc,
         args: &Args,
@@ -1154,9 +1183,9 @@ impl<Context, CustomEvent> OffloaderHandle<Context, CustomEvent> {
 
     #[expect(clippy::similar_names, reason = "better than alternatives")]
     #[inline]
-    fn link_span_external_by_ref<Desc>(
+    fn link_span_external<Desc>(
         &self,
-        descriptor: Desc,
+        descriptor: &Desc,
         followed_span_id: SpanId,
         follower_span_id: SpanId,
         context: Context,
@@ -1176,606 +1205,6 @@ impl<Context, CustomEvent> OffloaderHandle<Context, CustomEvent> {
     }
 }
 
-impl OffloaderBackpressurePolicy {
-    /// Shorthand for `DropNewest { timeout: Duration::ZERO }`.
-    pub const DROP_NEWEST: Self = Self::DropNewest {
-        timeout: Duration::ZERO,
-    };
-
-    /// Shorthand for `DropOldest { timeout: Duration::ZERO }`
-    pub const DROP_OLDEST: Self = Self::DropOldest {
-        timeout: Duration::ZERO,
-    };
-}
-
-impl<Context, CustomEvent> OffloaderInner<Context, CustomEvent> {
-    #[inline]
-    fn new(
-        receiver: crossbeam_channel::Receiver<Event<Context, CustomEvent>>,
-        span_id_generator: Arc<SpanIdGenerator>,
-        backpressure_policy: OffloaderBackpressurePolicy,
-        flush_interval: Option<Duration>,
-    ) -> Self {
-        Self {
-            receiver,
-            num_events_dropped: AtomicUsize::new(0),
-            is_shutdown: AtomicBool::new(false),
-            span_id_generator,
-            backpressure_policy,
-            flush_interval,
-            _context: PhantomData,
-        }
-    }
-}
-
-impl<H, Context, CustomEvent, CustomHandler> Drop
-    for OffloaderService<H, Context, CustomEvent, CustomHandler>
-{
-    #[inline]
-    fn drop(&mut self) {
-        self.inner
-            .is_shutdown
-            .store(true, atomic::Ordering::Release);
-    }
-}
-
-impl<Context, CustomEvent> BaseHandler for OffloaderHandle<Context, CustomEvent>
-where
-    Context: ContextArgs,
-{
-    #[inline]
-    fn span_id_generator(&self) -> SpanId {
-        self.inner.span_id_generator.generate()
-    }
-
-    #[inline]
-    fn flush_blocking(&mut self) {
-        self.flush_blocking_by_ref();
-    }
-
-    #[inline]
-    fn flush_on_panic(&mut self) {
-        self.flush_on_panic_by_ref();
-    }
-
-    // `should_panic_on_bug` and `panic` methods are intentionally left at their
-    // defaults.
-}
-
-impl<Context, CustomEvent> Handler<Context> for OffloaderHandle<Context, CustomEvent>
-where
-    Context: ContextArgs,
-{
-    #[inline]
-    fn exit_span(
-        &mut self,
-        descriptor: &'static Descriptor,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: Context,
-    ) {
-        self.exit_span_by_ref(descriptor, span_id, span_kind, context);
-    }
-
-    #[inline]
-    fn enter_poll_span(
-        &mut self,
-        descriptor: &'static Descriptor,
-        span_id: SpanId,
-        context: Context,
-    ) {
-        self.enter_poll_span_by_ref(descriptor, span_id, context);
-    }
-
-    #[inline]
-    fn pending_poll_span(
-        &mut self,
-        descriptor: &'static Descriptor,
-        span_id: SpanId,
-        context: Context,
-    ) {
-        self.pending_poll_span_by_ref(descriptor, span_id, context);
-    }
-
-    #[inline]
-    fn ready_poll_span(
-        &mut self,
-        descriptor: &'static Descriptor,
-        span_id: SpanId,
-        context: Context,
-    ) {
-        self.ready_poll_span_by_ref(descriptor, span_id, context);
-    }
-}
-
-impl<Context, CustomEvent> Handler<Context> for OffloaderHandle<Context, CustomEvent>
-where
-    Context: ContextArgs,
-{
-    type EnrichedContext = Context;
-
-    #[inline]
-    fn try_enable(
-        &self,
-        _descriptor: &'static Descriptor,
-        context: Context,
-    ) -> Option<Self::EnrichedContext> {
-        // [`Handler::try_enable`] on `Offload` always accepts the event.
-        //
-        // The full `try_enable` check is still performed inside the worker,
-        // before the job is forwarded to the wrapped handler.
-        // This matches the semantics of a non-offloaded chain.
-        Some(context)
-    }
-
-    #[inline]
-    fn log<'a, Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        span_id: Option<SpanId>,
-        context: Self::EnrichedContext,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        self.log_by_ref(descriptor, args, span_id, context);
-    }
-
-    #[inline]
-    fn enter_span<'a, Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: Self::EnrichedContext,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        self.enter_span_by_ref(
-            descriptor,
-            args,
-            parent_span_id,
-            span_id,
-            span_kind,
-            context,
-        );
-    }
-
-    #[inline]
-    fn log_static<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        span_id: Option<SpanId>,
-        context: Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        self.log_static_by_ref(descriptor, args, span_id, context);
-    }
-
-    #[inline]
-    fn enter_span_static<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        self.enter_span_static_by_ref(
-            descriptor,
-            args,
-            parent_span_id,
-            span_id,
-            span_kind,
-            context,
-        );
-    }
-}
-
-impl<Context, CustomEvent> SharedHandler<Context> for OffloaderHandle<Context, CustomEvent>
-where
-    Context: ContextArgs,
-    CustomEvent: 'static + Send,
-{
-}
-
-impl<Context, CustomEvent> BaseExternalHandler for OffloaderHandle<Context, CustomEvent>
-where
-    Context: ContextArgs,
-{
-    #[inline]
-    fn max_level_external(&self) -> LevelFilter {
-        LevelFilter::ALL
-    }
-
-    #[inline]
-    fn is_enabled_external<Desc>(&self, _descriptor: &Desc) -> bool
-    where
-        Desc: ExternalDescriptor,
-    {
-        // [`Handler::is_enabled_external`] on `Offload` always accepts the
-        // event.
-        //
-        // The full `try_enable` check is still performed inside the worker,
-        // before the job is forwarded to the wrapped handler.
-        // This matches the semantics of a non-offloaded chain.
-        true
-    }
-}
-
-impl<Context, CustomEvent> ExternalHandler<Context> for OffloaderHandle<Context, CustomEvent>
-where
-    Context: ContextArgs,
-{
-    #[inline]
-    fn log_external<Desc, Args>(
-        &mut self,
-        descriptor: &Desc,
-        args: &Args,
-        span_id: Option<SpanId>,
-        context: Context,
-    ) where
-        Desc: ExternalDescriptor,
-        Args: ExternalArgs,
-    {
-        self.log_external_by_ref(descriptor, args, span_id, context);
-    }
-
-    #[inline]
-    fn new_span_external<Desc, Args>(
-        &mut self,
-        descriptor: &Desc,
-        args: &Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        context: Context,
-    ) where
-        Desc: ExternalDescriptor,
-        Args: ExternalArgs,
-    {
-        self.new_span_external_by_ref(descriptor, args, parent_span_id, span_id, context);
-    }
-
-    #[inline]
-    fn enter_span_external<Desc, Args>(
-        &mut self,
-        descriptor: &Desc,
-        args: &Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        context: Context,
-    ) where
-        Desc: ExternalDescriptor,
-        Args: ExternalArgs,
-    {
-        self.enter_span_external_by_ref(descriptor, args, parent_span_id, span_id, context);
-    }
-
-    #[inline]
-    fn exit_span_external<Desc>(&mut self, descriptor: &Desc, span_id: SpanId, context: Context)
-    where
-        Desc: ExternalDescriptor,
-    {
-        self.exit_span_external_by_ref(descriptor, span_id, context);
-    }
-
-    #[inline]
-    fn close_span_external<Desc>(&mut self, descriptor: &Desc, span_id: SpanId, context: Context)
-    where
-        Desc: ExternalDescriptor,
-    {
-        self.close_span_external_by_ref(descriptor, span_id, context);
-    }
-
-    #[inline]
-    fn record_span_external<Desc, Args>(
-        &mut self,
-        descriptor: &Desc,
-        args: &Args,
-        span_id: SpanId,
-        context: Context,
-    ) where
-        Desc: ExternalDescriptor,
-        Args: ExternalArgs,
-    {
-        self.record_span_external_by_ref(descriptor, args, span_id, context);
-    }
-
-    #[expect(clippy::similar_names, reason = "better than alternatives")]
-    #[inline]
-    fn link_span_external<Desc>(
-        &mut self,
-        descriptor: &Desc,
-        followed_span_id: SpanId,
-        follower_span_id: SpanId,
-        context: Context,
-    ) where
-        Desc: ExternalDescriptor,
-    {
-        self.link_span_external_by_ref(descriptor, followed_span_id, follower_span_id, context);
-    }
-}
-
-impl<Context, CustomEvent> BaseHandler for &OffloaderHandle<Context, CustomEvent>
-where
-    Context: ContextArgs,
-{
-    #[inline]
-    fn span_id_generator(&self) -> SpanId {
-        OffloaderHandle::span_id_generator(&**self)
-    }
-
-    #[inline]
-    fn flush_blocking(&mut self) {
-        self.flush_blocking_by_ref();
-    }
-
-    #[inline]
-    fn flush_on_panic(&mut self) {
-        self.flush_on_panic_by_ref();
-    }
-
-    // `should_panic_on_bug` and `panic` methods are intentionally left at their
-    // defaults.
-}
-
-impl<Context, CustomEvent> Handler<Context> for &OffloaderHandle<Context, CustomEvent>
-where
-    Context: ContextArgs,
-{
-    #[inline]
-    fn exit_span(
-        &mut self,
-        descriptor: &'static Descriptor,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: Context,
-    ) {
-        self.exit_span_by_ref(descriptor, span_id, span_kind, context);
-    }
-
-    #[inline]
-    fn enter_poll_span(
-        &mut self,
-        descriptor: &'static Descriptor,
-        span_id: SpanId,
-        context: Context,
-    ) {
-        self.enter_poll_span_by_ref(descriptor, span_id, context);
-    }
-
-    #[inline]
-    fn pending_poll_span(
-        &mut self,
-        descriptor: &'static Descriptor,
-        span_id: SpanId,
-        context: Context,
-    ) {
-        self.pending_poll_span_by_ref(descriptor, span_id, context);
-    }
-
-    #[inline]
-    fn ready_poll_span(
-        &mut self,
-        descriptor: &'static Descriptor,
-        span_id: SpanId,
-        context: Context,
-    ) {
-        self.ready_poll_span_by_ref(descriptor, span_id, context);
-    }
-}
-
-impl<Context, CustomEvent> Handler<Context> for &OffloaderHandle<Context, CustomEvent>
-where
-    Context: ContextArgs,
-{
-    type EnrichedContext = Context;
-
-    #[inline]
-    fn try_enable(
-        &self,
-        descriptor: &'static Descriptor,
-        context: Context,
-    ) -> Option<Self::EnrichedContext> {
-        OffloaderHandle::try_enable(&**self, descriptor, context)
-    }
-
-    #[inline]
-    fn log<'a, Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        span_id: Option<SpanId>,
-        context: Self::EnrichedContext,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        self.log_by_ref(descriptor, args, span_id, context);
-    }
-
-    #[inline]
-    fn enter_span<'a, Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: Self::EnrichedContext,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        self.enter_span_by_ref(
-            descriptor,
-            args,
-            parent_span_id,
-            span_id,
-            span_kind,
-            context,
-        );
-    }
-
-    #[inline]
-    fn log_static<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        span_id: Option<SpanId>,
-        context: Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        self.log_static_by_ref(descriptor, args, span_id, context);
-    }
-
-    #[inline]
-    fn enter_span_static<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        span_kind: SpanKind,
-        context: Self::EnrichedContext,
-    ) where
-        Args: StaticLogArgs,
-    {
-        self.enter_span_static_by_ref(
-            descriptor,
-            args,
-            parent_span_id,
-            span_id,
-            span_kind,
-            context,
-        );
-    }
-}
-
-impl<Context, CustomEvent> SharedHandler<Context> for &'static OffloaderHandle<Context, CustomEvent>
-where
-    Context: ContextArgs,
-    CustomEvent: Send,
-{
-}
-
-impl<Context, CustomEvent> BaseExternalHandler for &OffloaderHandle<Context, CustomEvent>
-where
-    Context: ContextArgs,
-{
-    #[inline]
-    fn max_level_external(&self) -> LevelFilter {
-        LevelFilter::ALL
-    }
-
-    #[inline]
-    fn is_enabled_external<Desc>(&self, descriptor: &Desc) -> bool
-    where
-        Desc: ExternalDescriptor,
-    {
-        OffloaderHandle::is_enabled_external(&**self, descriptor)
-    }
-}
-
-impl<Context, CustomEvent> ExternalHandler<Context> for &OffloaderHandle<Context, CustomEvent>
-where
-    Context: ContextArgs,
-{
-    #[inline]
-    fn log_external<Desc, Args>(
-        &mut self,
-        descriptor: &Desc,
-        args: &Args,
-        span_id: Option<SpanId>,
-        context: Context,
-    ) where
-        Desc: ExternalDescriptor,
-        Args: ExternalArgs,
-    {
-        self.log_external_by_ref(descriptor, args, span_id, context);
-    }
-
-    #[inline]
-    fn new_span_external<Desc, Args>(
-        &mut self,
-        descriptor: &Desc,
-        args: &Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        context: Context,
-    ) where
-        Desc: ExternalDescriptor,
-        Args: ExternalArgs,
-    {
-        self.new_span_external_by_ref(descriptor, args, parent_span_id, span_id, context);
-    }
-
-    #[inline]
-    fn enter_span_external<Desc, Args>(
-        &mut self,
-        descriptor: &Desc,
-        args: &Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        context: Context,
-    ) where
-        Desc: ExternalDescriptor,
-        Args: ExternalArgs,
-    {
-        self.enter_span_external_by_ref(descriptor, args, parent_span_id, span_id, context);
-    }
-
-    #[inline]
-    fn exit_span_external<Desc>(&mut self, descriptor: &Desc, span_id: SpanId, context: Context)
-    where
-        Desc: ExternalDescriptor,
-    {
-        self.exit_span_external_by_ref(descriptor, span_id, context);
-    }
-
-    #[inline]
-    fn close_span_external<Desc>(&mut self, descriptor: &Desc, span_id: SpanId, context: Context)
-    where
-        Desc: ExternalDescriptor,
-    {
-        self.close_span_external_by_ref(descriptor, span_id, context);
-    }
-
-    #[inline]
-    fn record_span_external<Desc, Args>(
-        &mut self,
-        descriptor: &Desc,
-        args: &Args,
-        span_id: SpanId,
-        context: Context,
-    ) where
-        Desc: ExternalDescriptor,
-        Args: ExternalArgs,
-    {
-        self.record_span_external_by_ref(descriptor, args, span_id, context);
-    }
-
-    #[expect(clippy::similar_names, reason = "better than alternatives")]
-    #[inline]
-    fn link_span_external<Desc>(
-        &mut self,
-        descriptor: &Desc,
-        followed_span_id: SpanId,
-        follower_span_id: SpanId,
-        context: Context,
-    ) where
-        Desc: ExternalDescriptor,
-    {
-        self.link_span_external_by_ref(descriptor, followed_span_id, follower_span_id, context);
-    }
-}
-
 /// One job in the offloader's channel.
 ///
 /// Every variant that can be filtered by the wrapped handler's `try_enable`
@@ -1785,13 +1214,13 @@ where
 enum Event<Context, CustomEvent> {
     Log {
         descriptor: &'static Descriptor,
-        args: Arc<TypeErasedLogArgs>,
+        args: SharedLogArgs,
         span_id: Option<SpanId>,
         context: Context,
     },
     EnterSpan {
         descriptor: &'static Descriptor,
-        args: Arc<TypeErasedLogArgs>,
+        args: SharedLogArgs,
         parent_span_id: Option<SpanId>,
         span_id: SpanId,
         context: Context,
@@ -1897,7 +1326,6 @@ impl<Context, CustomEvent> Debug for OffloaderInner<Context, CustomEvent> {
             .field("receiver", &self.receiver)
             .field("num_events_dropped", &self.num_events_dropped)
             .field("is_shutdown", &self.is_shutdown)
-            .field("span_id_generator", &self.span_id_generator)
             .field("backpressure_policy", &self.backpressure_policy)
             .field("flush_interval", &self.flush_interval)
             .field("_context", &PhantomData::<Context>)
@@ -1934,7 +1362,7 @@ mod tests {
     use alloc::sync::{Arc, Weak};
     use core::ops::ControlFlow;
 
-    use polog::{Discard, SpanIdGenerator};
+    use polog::Discard;
 
     use crate::{
         OffloaderBackpressurePolicy, OffloaderCapacity, OffloaderHandle, OffloaderService,
@@ -1951,7 +1379,6 @@ mod tests {
     ) {
         new_offloader(
             discard,
-            Arc::new(SpanIdGenerator::new()),
             OffloaderCapacity::Unbounded,
             OffloaderBackpressurePolicy::Block,
             None,
@@ -1961,7 +1388,7 @@ mod tests {
 
     #[test]
     fn test_offloader_accessors() {
-        let (logger, mut service) = new_test_offloader(Discard);
+        let (handler, mut service) = new_test_offloader(Discard);
 
         let inner = Arc::downgrade(&service.inner);
         assert_eq!(Weak::strong_count(&inner), 2);
@@ -1971,9 +1398,9 @@ mod tests {
         let _unused = service.drop_into_handler();
         assert_eq!(Weak::strong_count(&inner), 1);
 
-        logger.stop();
+        handler.stop();
         assert_eq!(Weak::strong_count(&inner), 1);
-        drop(logger);
+        drop(handler);
         assert_eq!(Weak::strong_count(&inner), 0);
     }
 }

@@ -4,11 +4,10 @@
 use std::borrow::Cow;
 use std::boxed::Box;
 
-use polog::{BaseHandler, Level, LevelFilter};
-use polog_test_helpers::tracker::Tracker;
+use polog::{Level, LevelFilter, SpanIdGenerator};
 use polog_util::{BaseExternalHandler, ExternalHandler, TypeErasedExternalDescriptor};
+use polog_util_test_helpers::tracker::Tracker;
 
-#[expect(clippy::mut_mut, reason = "explicitly tested")]
 #[test]
 fn test_external_handler() {
     use BaseExternalHandler as Bex;
@@ -26,63 +25,75 @@ fn test_external_handler() {
     };
 
     let tracker = Tracker::default();
-    let span_id1 = tracker.span_id_generator();
-    let span_id2 = tracker.span_id_generator();
+    let span_id_generator = SpanIdGenerator::new();
+    let span_id1 = span_id_generator.generate();
+    let span_id2 = span_id_generator.generate();
     assert_eq!(tracker.take_events(), &["generate_span_id"; 2]);
 
-    let mut tr1 = tracker.clone();
-    let mut tr2o = tracker.clone();
-    let mut tr2 = &mut tr2o;
-    let mut tr3 = Box::new(tracker.clone());
+    let tr1 = tracker.clone();
+    let tr2o = tracker.clone();
+    let tr2 = &tr2o;
+    let mut tr3o = tracker.clone();
+    let tr3 = &mut tr3o;
+    let tr4 = Box::new(tracker.clone());
 
     assert_eq!(<Tr as Bex>::max_level_external(&tr1), LevelFilter::Trace);
+    assert_eq!(<&Tr as Bex>::max_level_external(&tr2), LevelFilter::Trace);
     assert_eq!(
-        <&mut Tr as Bex>::max_level_external(&tr2),
+        <&mut Tr as Bex>::max_level_external(&tr3),
         LevelFilter::Trace
     );
     assert_eq!(
-        <Box<Tr> as Bex>::max_level_external(&tr3),
+        <Box<Tr> as Bex>::max_level_external(&tr4),
         LevelFilter::Trace
     );
-    assert_eq!(tracker.take_events(), &["max_level_external"; 3]);
+    assert_eq!(tracker.take_events(), &["max_level_external"; 4]);
 
     assert!(<Tr as Bex>::is_enabled_external(&tr1, &DESC));
-    assert!(<&mut Tr as Bex>::is_enabled_external(&tr2, &DESC));
-    assert!(<Box<Tr> as Bex>::is_enabled_external(&tr3, &DESC));
-    assert_eq!(tracker.take_events(), &["is_enabled_external"; 3]);
+    assert!(<&Tr as Bex>::is_enabled_external(&tr2, &DESC));
+    assert!(<&mut Tr as Bex>::is_enabled_external(&tr3, &DESC));
+    assert!(<Box<Tr> as Bex>::is_enabled_external(&tr4, &DESC));
+    assert_eq!(tracker.take_events(), &["is_enabled_external"; 4]);
 
-    <Tr as Ex<_>>::log_external(&mut tr1, &DESC, &(), Some(span_id1), ());
-    <&mut Tr as Ex<_>>::log_external(&mut tr2, &DESC, &(), Some(span_id1), ());
-    <Box<Tr> as Ex<_>>::log_external(&mut tr3, &DESC, &(), Some(span_id1), ());
-    assert_eq!(tracker.take_events(), &["log_external"; 3]);
+    <Tr as Ex<_>>::log_external(&tr1, &DESC, &(), Some(span_id1), ());
+    <&Tr as Ex<_>>::log_external(&tr2, &DESC, &(), Some(span_id1), ());
+    <&mut Tr as Ex<_>>::log_external(&tr3, &DESC, &(), Some(span_id1), ());
+    <Box<Tr> as Ex<_>>::log_external(&tr4, &DESC, &(), Some(span_id1), ());
+    assert_eq!(tracker.take_events(), &["log_external"; 4]);
 
-    <Tr as Ex<_>>::new_span_external(&mut tr1, &DESC, &(), Some(span_id1), span_id2, ());
-    <&mut Tr as Ex<_>>::new_span_external(&mut tr2, &DESC, &(), Some(span_id1), span_id2, ());
-    <Box<Tr> as Ex<_>>::new_span_external(&mut tr3, &DESC, &(), Some(span_id1), span_id2, ());
-    assert_eq!(tracker.take_events(), &["new_span_external"; 3]);
+    <Tr as Ex<_>>::new_span_external(&tr1, &DESC, &(), Some(span_id1), span_id2, ());
+    <&Tr as Ex<_>>::new_span_external(&tr2, &DESC, &(), Some(span_id1), span_id2, ());
+    <&mut Tr as Ex<_>>::new_span_external(&tr3, &DESC, &(), Some(span_id1), span_id2, ());
+    <Box<Tr> as Ex<_>>::new_span_external(&tr4, &DESC, &(), Some(span_id1), span_id2, ());
+    assert_eq!(tracker.take_events(), &["new_span_external"; 4]);
 
-    <Tr as Ex<_>>::enter_span_external(&mut tr1, &DESC, &(), Some(span_id1), span_id2, ());
-    <&mut Tr as Ex<_>>::enter_span_external(&mut tr2, &DESC, &(), Some(span_id1), span_id2, ());
-    <Box<Tr> as Ex<_>>::enter_span_external(&mut tr3, &DESC, &(), Some(span_id1), span_id2, ());
-    assert_eq!(tracker.take_events(), &["enter_span_external"; 3]);
+    <Tr as Ex<_>>::enter_span_external(&tr1, &DESC, &(), Some(span_id1), span_id2, ());
+    <&Tr as Ex<_>>::enter_span_external(&tr2, &DESC, &(), Some(span_id1), span_id2, ());
+    <&mut Tr as Ex<_>>::enter_span_external(&tr3, &DESC, &(), Some(span_id1), span_id2, ());
+    <Box<Tr> as Ex<_>>::enter_span_external(&tr4, &DESC, &(), Some(span_id1), span_id2, ());
+    assert_eq!(tracker.take_events(), &["enter_span_external"; 4]);
 
-    <Tr as Ex<_>>::exit_span_external(&mut tr1, &DESC, span_id1, ());
-    <&mut Tr as Ex<_>>::exit_span_external(&mut tr2, &DESC, span_id1, ());
-    <Box<Tr> as Ex<_>>::exit_span_external(&mut tr3, &DESC, span_id1, ());
-    assert_eq!(tracker.take_events(), &["exit_span_external"; 3]);
+    <Tr as Ex<_>>::exit_span_external(&tr1, &DESC, span_id1, ());
+    <&Tr as Ex<_>>::exit_span_external(&tr2, &DESC, span_id1, ());
+    <&mut Tr as Ex<_>>::exit_span_external(&tr3, &DESC, span_id1, ());
+    <Box<Tr> as Ex<_>>::exit_span_external(&tr4, &DESC, span_id1, ());
+    assert_eq!(tracker.take_events(), &["exit_span_external"; 4]);
 
-    <Tr as Ex<_>>::close_span_external(&mut tr1, &DESC, span_id1, ());
-    <&mut Tr as Ex<_>>::close_span_external(&mut tr2, &DESC, span_id1, ());
-    <Box<Tr> as Ex<_>>::close_span_external(&mut tr3, &DESC, span_id1, ());
-    assert_eq!(tracker.take_events(), &["close_span_external"; 3]);
+    <Tr as Ex<_>>::close_span_external(&tr1, &DESC, span_id1, ());
+    <&Tr as Ex<_>>::close_span_external(&tr2, &DESC, span_id1, ());
+    <&mut Tr as Ex<_>>::close_span_external(&tr3, &DESC, span_id1, ());
+    <Box<Tr> as Ex<_>>::close_span_external(&tr4, &DESC, span_id1, ());
+    assert_eq!(tracker.take_events(), &["close_span_external"; 4]);
 
-    <Tr as Ex<_>>::record_span_external(&mut tr1, &DESC, &(), span_id1, ());
-    <&mut Tr as Ex<_>>::record_span_external(&mut tr2, &DESC, &(), span_id1, ());
-    <Box<Tr> as Ex<_>>::record_span_external(&mut tr3, &DESC, &(), span_id1, ());
-    assert_eq!(tracker.take_events(), &["record_span_external"; 3]);
+    <Tr as Ex<_>>::record_span_external(&tr1, &DESC, &(), span_id1, ());
+    <&Tr as Ex<_>>::record_span_external(&tr2, &DESC, &(), span_id1, ());
+    <&mut Tr as Ex<_>>::record_span_external(&tr3, &DESC, &(), span_id1, ());
+    <Box<Tr> as Ex<_>>::record_span_external(&tr4, &DESC, &(), span_id1, ());
+    assert_eq!(tracker.take_events(), &["record_span_external"; 4]);
 
-    <Tr as Ex<_>>::link_span_external(&mut tr1, &DESC, span_id1, span_id2, ());
-    <&mut Tr as Ex<_>>::link_span_external(&mut tr2, &DESC, span_id1, span_id2, ());
-    <Box<Tr> as Ex<_>>::link_span_external(&mut tr3, &DESC, span_id1, span_id2, ());
-    assert_eq!(tracker.take_events(), &["link_span_external"; 3]);
+    <Tr as Ex<_>>::link_span_external(&tr1, &DESC, span_id1, span_id2, ());
+    <&Tr as Ex<_>>::link_span_external(&tr2, &DESC, span_id1, span_id2, ());
+    <&mut Tr as Ex<_>>::link_span_external(&tr3, &DESC, span_id1, span_id2, ());
+    <Box<Tr> as Ex<_>>::link_span_external(&tr4, &DESC, span_id1, span_id2, ());
+    assert_eq!(tracker.take_events(), &["link_span_external"; 4]);
 }

@@ -50,7 +50,7 @@ macro_rules! m {
                     );
                     #[cfg(feature = "polog")]
                     ::polog::info!(
-                        &mut span.polog, "Trace ID"; :t trace_id, :t ? trace_data
+                        &span.polog, "Trace ID"; :t trace_id, :t ? trace_data
                     );
                 }
 
@@ -58,7 +58,7 @@ macro_rules! m {
                 $(
                     for i in 0..$num_children {
                         #[cfg(feature = "more-args")]
-                        let mut span = {
+                        let span = {
                             let (trace_id, trace_data) = gen_trace_id_and_data();
                             let trace_id = core::str::from_utf8(&trace_id).unwrap();
                             let trace_data = trace_data.as_slice();
@@ -82,12 +82,12 @@ macro_rules! m {
 
                             #[cfg(all(feature = "span", feature = "polog"))]
                             let polog = ::polog::info_span!(
-                                &mut span.polog,
+                                &span.polog,
                                 stringify!($child);
                                 i, :t trace_id, :t ? trace_data
                             );
                             #[cfg(all(not(feature = "span"), feature = "polog"))]
-                            let polog = ::polog::LoggerExt::transparent_borrowing_span(&mut span.polog);
+                            let polog = ::polog::LoggerExt::transparent_borrowing_span(&span.polog);
 
                             $crate::common::Span {
                                 #[cfg(all(feature = "span", feature = "tracing"))]
@@ -102,10 +102,10 @@ macro_rules! m {
                         };
 
                         #[cfg(not(feature = "more-args"))]
-                        let mut span = nested_span!(span, stringify!($child), i);
+                        let span = nested_span!(span, stringify!($child), i);
 
 
-                        cost += super::$child::compute_cost_sync(&mut span);
+                        cost += super::$child::compute_cost_sync(&span);
                     }
                 )*
 
@@ -123,7 +123,7 @@ macro_rules! m {
                         &span.slog, "Debug data"; "data" => ? data, "data_ref" => ? data_ref );
                     #[cfg(feature = "polog")]
                     ::polog::info!(
-                        &mut span.polog, "Debug data"; ? data, :t ? data_ref );
+                        &span.polog, "Debug data"; ? data, :t ? data_ref );
                 }
 
                 log!(span, stringify!($name), price, cost);
@@ -132,7 +132,7 @@ macro_rules! m {
             }
 
             #[inline]
-            pub async fn compute_cost_async(mut span: DetachedLogger) -> u64 {
+            pub async fn compute_cost_async(span: DetachedLogger) -> u64 {
                 let mut set = tokio::task::JoinSet::<u64>::new();
 
                 let price = rand::random_range($pmin..=$pmax);

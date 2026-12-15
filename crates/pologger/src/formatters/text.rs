@@ -1025,10 +1025,8 @@ const fn kind_glyph(kind: FormatterEventKind, should_colorize: bool) -> &'static
     if should_colorize {
         match kind {
             FormatterEventKind::Log => "  ",
-            FormatterEventKind::NestedEnter => "\x1b[32m>>\x1b[0m",
-            FormatterEventKind::NestedExit => "\x1b[90m<<\x1b[0m",
-            FormatterEventKind::DetachedEnter => "\x1b[92m|>\x1b[0m",
-            FormatterEventKind::DetachedExit => "\x1b[90m|<\x1b[0m",
+            FormatterEventKind::Enter => "\x1b[32m>>\x1b[0m",
+            FormatterEventKind::Exit => "\x1b[90m<<\x1b[0m",
             FormatterEventKind::TaskPoll => "\x1b[90m??\x1b[0m",
             FormatterEventKind::TaskPending => "\x1b[90m?.\x1b[0m",
             FormatterEventKind::TaskReady => "\x1b[90m?!\x1b[0m",
@@ -1040,10 +1038,8 @@ const fn kind_glyph(kind: FormatterEventKind, should_colorize: bool) -> &'static
     } else {
         match kind {
             FormatterEventKind::Log => "  ",
-            FormatterEventKind::NestedEnter => ">>",
-            FormatterEventKind::NestedExit => "<<",
-            FormatterEventKind::DetachedEnter => "|>",
-            FormatterEventKind::DetachedExit => "|<",
+            FormatterEventKind::Enter => ">>",
+            FormatterEventKind::Exit => "<<",
             FormatterEventKind::TaskPoll => "??",
             FormatterEventKind::TaskPending => "?.",
             FormatterEventKind::TaskReady => "?!",
@@ -1059,14 +1055,12 @@ const fn kind_glyph(kind: FormatterEventKind, should_colorize: bool) -> &'static
 const fn is_primary_kind(kind: FormatterEventKind) -> bool {
     match kind {
         FormatterEventKind::Log
-        | FormatterEventKind::NestedEnter
-        | FormatterEventKind::DetachedEnter
+        | FormatterEventKind::Enter
         | FormatterEventKind::ExternalNew
         | FormatterEventKind::ExternalRecord
         | FormatterEventKind::ExternalLink => true,
 
-        FormatterEventKind::NestedExit
-        | FormatterEventKind::DetachedExit
+        FormatterEventKind::Exit
         | FormatterEventKind::ExternalClose
         | FormatterEventKind::TaskPoll
         | FormatterEventKind::TaskPending

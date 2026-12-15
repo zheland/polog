@@ -83,7 +83,7 @@ macro_rules! parse_values {
 /// let baz = "baz_arg_name";
 ///
 /// let args = polog::locate_and_parse_values!(
-///     &mut logger, "Message";
+///     &logger, "Message";
 ///     foo = 123,
 ///     "bar" = 234,
 ///     (baz) = "baz",

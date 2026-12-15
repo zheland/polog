@@ -16,8 +16,8 @@ logging overhead matters and where threading an explicit logger through the
 call graph is acceptable.
 
 `polog` separates the call-site API from the backend handler, defers
-formatting to the logger, and replaces thread-locals and dynamic dispatch
-with explicit logger parameters and monomorphized calls.
+formatting to the logger, and replaces thread-locals with explicit logger
+parameters.
 
 A same-thread logger formats arguments in place.
 An off-thread logger converts them into a `'static + Send` form once per
@@ -45,8 +45,6 @@ Choose `polog` if:
 - You want the ability to log to be visible in function signatures, with no
   hidden thread‑local or global state.
 - You log from many async tasks and want to avoid formatting before sending.
-- You can afford slightly higher compile times for better runtime
-  performance.
 - You are building an application (not a library) where you control the
   logger.
 - You want the macro layer to be replaceable: every call site expansion is
@@ -65,8 +63,6 @@ Avoid `polog` if:
 - You need a structured-output backend (JSON, logfmt, protobuf) that keeps
   primitive types typed by default. `polog` delivers every argument as its
   `Display`-rendered text, so `123` arrives as `"123"`.
-- You cannot accept the compile‑time and binary‑size impact of
-  monomorphization.
 - You need a mature ecosystem of log processors, formatters, and transports
   right now.
 
@@ -89,24 +85,25 @@ The builder consumes that filter string and returns the live logger plus a
 config handle:
 
 ```rust
-let (mut logger, config) =
+let (service, config) =
     pologger::OffThreadLoggerBuilder::stderr_text("debug,foo=info,bar=trace")
         .build()
         .unwrap();
+let logger = service.erased_logger();
 
-polog::info!(&mut logger, "Message 1"); // Printed
-polog::trace!(&mut logger, "Message 2"); // Filtered out
-polog::trace!(&mut logger, target: "foo", "Message 3"); // Filtered out
-polog::trace!(&mut logger, target: "bar", "Message 4"); // Printed
+polog::info!(&logger, "Message 1"); // Printed
+polog::trace!(&logger, "Message 2"); // Filtered out
+polog::trace!(&logger, target: "foo", "Message 3"); // Filtered out
+polog::trace!(&logger, target: "bar", "Message 4"); // Printed
 ```
 
-The same logger can also be registered as a global logger for `log`, `slog`,
-or `tracing`:
+The same logger service can also be registered as a global logger for `log`,
+`slog`, or `tracing`:
 
 ```rust
-logger.register_as_global_log_logger().unwrap();
-logger.register_as_global_tracing_subscriber().unwrap();
-let slog_logger = logger.to_slog_logger();
+service.register_as_global_log_logger().unwrap();
+service.register_as_global_tracing_subscriber().unwrap();
+let slog_logger = service.to_slog_logger();
 
 log::info!("Hello from log");
 tracing::event!(tracing::Level::INFO, "Hello from tracing");
@@ -114,7 +111,7 @@ slog::info!(slog_logger, "Hello from slog"; "key" => "value");
 ```
 
 The builder returns a logger that implements [`polog::Logger`]. Every `polog`
-macro accepts `&mut logger` directly. The returned config shares three
+macro accepts `&logger` directly. The returned config shares three
 `Arc<RwLock<...>>` handles with the live logger for filter, logger, and
 formatter updates.
 

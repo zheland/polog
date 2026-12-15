@@ -4,7 +4,7 @@
 
 use polog::{
     Args, ContextArgs, DynDisplayableArgs, DynLogArgs, Handler, Logger, PollInstrument,
-    SharedDisplayableArgsSlot,
+    SharedLogArgsSlot,
 };
 use polog_test_helpers::producers;
 
@@ -34,7 +34,7 @@ enum RawEvent {
 
 struct RawEventInfo {
     pub descriptor: &'static polog::Descriptor,
-    pub args: SharedDisplayableArgsSlot,
+    pub args: SharedLogArgsSlot,
 }
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
@@ -142,6 +142,11 @@ impl OffThreadHandler {
 
 impl polog::BaseHandler for OffThreadHandler {
     #[inline]
+    fn is_enabled(&self, _descriptor: &'static polog::Descriptor) -> bool {
+        true
+    }
+
+    #[inline]
     fn flush_blocking(&self) {}
 
     #[inline]
@@ -152,11 +157,6 @@ impl<Context> Handler<Context> for OffThreadHandler
 where
     Context: ContextArgs,
 {
-    #[inline]
-    fn is_enabled(&self, _descriptor: &'static polog::Descriptor, _context: &Context) -> bool {
-        true
-    }
-
     #[inline]
     fn log(
         &self,
@@ -618,25 +618,25 @@ fn test_async_logger_span() {
 )]
 #[tokio::test]
 async fn test_async_logger_async() {
-    async fn func1<H>(mut logger: Logger<H>)
+    async fn func1<H>(logger: Logger<H>)
     where
         H: ?Sized + 'static + Send + Sync + Handler<()>,
     {
-        let mut logger = polog::info_span!(&mut logger, "Fn func1."; qwe = "asd");
-        polog::error!(&mut logger, "Some error!"; 2 * 3);
-        let deferred = polog::info_span!(&mut logger, "Polled");
+        let logger = polog::info_span!(&logger, "Fn func1."; qwe = "asd");
+        polog::error!(&logger, "Some error!"; 2 * 3);
+        let deferred = polog::info_span!(&logger, "Polled");
         let task1 = tokio::task::spawn(func2.poll_instrument(deferred));
         task1.await.unwrap();
-        polog::info!(&mut logger, "Some info!"; 2 * 3);
+        polog::info!(&logger, "Some info!"; 2 * 3);
     }
 
-    async fn func2<H>(mut logger: Logger<H>)
+    async fn func2<H>(logger: Logger<H>)
     where
         H: ?Sized + 'static + Send + Sync + Handler<()>,
     {
-        polog::warn!(&mut logger, "Some warn!"; 3 * 4);
+        polog::warn!(&logger, "Some warn!"; 3 * 4);
         tokio::task::yield_now().await;
-        polog::warn!(&mut logger, "Another warn!"; 4 * 5);
+        polog::warn!(&logger, "Another warn!"; 4 * 5);
     }
 
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();

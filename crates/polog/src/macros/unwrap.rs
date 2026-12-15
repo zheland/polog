@@ -11,21 +11,21 @@
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
-/// let result = polog::unwrap_some_or_fatal!(Some(123), &mut logger);
+/// let result = polog::unwrap_some_or_fatal!(Some(123), &logger);
 /// assert_eq!(result, 123);
 /// ```
 ///
 /// ```rust,should_panic
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
-/// let _ = polog::unwrap_some_or_fatal!(None, &mut logger);
+/// let _ = polog::unwrap_some_or_fatal!(None, &logger);
 /// ```
 ///
 /// [`fatal!`]: crate::fatal!
@@ -83,31 +83,31 @@ macro_rules! unwrap_some_or_fatal {
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
-/// polog::unwrap_none_or_fatal!(None::<()>, &mut logger);
+/// polog::unwrap_none_or_fatal!(None::<()>, &logger);
 /// ```
 ///
 /// ```rust,should_panic
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
-/// polog::unwrap_none_or_fatal!(Some(123), &mut logger);
+/// polog::unwrap_none_or_fatal!(Some(123), &logger);
 /// ```
 ///
 /// ```rust,should_panic
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
 /// let owned = String::from("abc");
 /// let temp = owned.as_str();
-/// polog::unwrap_none_or_fatal!(:t Some(temp), &mut logger);
+/// polog::unwrap_none_or_fatal!(:t Some(temp), &logger);
 /// ```
 ///
 /// # Payload binding
@@ -121,8 +121,8 @@ macro_rules! unwrap_some_or_fatal {
 ///
 /// ```rust,should_panic
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll;
-/// do_smth(Some("abc"), "some path", &mut logger);
+/// # let logger = AcceptAll;
+/// do_smth(Some("abc"), "some path", &logger);
 ///
 /// fn do_smth(smth: Option<&str>, path: &str, logger: &mut impl polog::Logger) {
 ///     let _value = polog::unwrap_none_or_fatal!(
@@ -212,32 +212,32 @@ macro_rules! unwrap_none_or_fatal {
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
-/// let result = polog::unwrap_ok_or_fatal!(Ok::<u32, ()>(123), &mut logger);
+/// let result = polog::unwrap_ok_or_fatal!(Ok::<u32, ()>(123), &logger);
 /// assert_eq!(result, 123);
 /// ```
 ///
 /// ```rust,should_panic
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
-/// let _ = polog::unwrap_ok_or_fatal!(Err::<(), u32>(123), &mut logger);
+/// let _ = polog::unwrap_ok_or_fatal!(Err::<(), u32>(123), &logger);
 /// ```
 ///
 /// ```rust,should_panic
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
 /// let owned = String::from("abc");
 /// let temp = owned.as_str();
-/// let _ = polog::unwrap_ok_or_fatal!(:t Err::<(), &str>(temp), &mut logger);
+/// let _ = polog::unwrap_ok_or_fatal!(:t Err::<(), &str>(temp), &logger);
 /// ```
 ///
 /// # Payload binding
@@ -251,8 +251,8 @@ macro_rules! unwrap_none_or_fatal {
 ///
 /// ```rust,should_panic
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll;
-/// do_smth(Err("abc"), "some path", &mut logger);
+/// # let logger = AcceptAll;
+/// do_smth(Err("abc"), "some path", &logger);
 ///
 /// fn do_smth(smth: Result<u32, &str>, path: &str, logger: &mut impl polog::Logger) {
 ///     let _value = polog::unwrap_ok_or_fatal!(
@@ -342,32 +342,32 @@ macro_rules! unwrap_ok_or_fatal {
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
-/// let result = polog::unwrap_err_or_fatal!(Err::<(), u32>(123), &mut logger);
+/// let result = polog::unwrap_err_or_fatal!(Err::<(), u32>(123), &logger);
 /// assert_eq!(result, 123);
 /// ```
 ///
 /// ```rust,should_panic
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
-/// let _ = polog::unwrap_err_or_fatal!(Ok::<u32, ()>(123), &mut logger);
+/// let _ = polog::unwrap_err_or_fatal!(Ok::<u32, ()>(123), &logger);
 /// ```
 ///
 /// ```rust,should_panic
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
 /// let owned = String::from("abc");
 /// let temp = owned.as_str();
-/// let _ = polog::unwrap_err_or_fatal!(:t Ok::<&str, ()>(temp), &mut logger);
+/// let _ = polog::unwrap_err_or_fatal!(:t Ok::<&str, ()>(temp), &logger);
 /// ```
 ///
 /// # Payload binding
@@ -381,8 +381,8 @@ macro_rules! unwrap_ok_or_fatal {
 ///
 /// ```rust,should_panic
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll;
-/// do_smth(Ok("abc"), "some path", &mut logger);
+/// # let logger = AcceptAll;
+/// do_smth(Ok("abc"), "some path", &logger);
 ///
 /// fn do_smth(smth: Result<&str, u32>, path: &str, logger: &mut impl polog::Logger) {
 ///     let _value = polog::unwrap_err_or_fatal!(

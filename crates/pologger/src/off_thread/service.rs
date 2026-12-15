@@ -1,20 +1,20 @@
 use std::thread;
 
-use polog::{Logger, SharedHandler, SpanId, SpanKind};
+use polog::{Handler, Logger};
 use polog_util::OffloaderHandle;
 
 /// A logger handle that owns the offloader worker and shuts it down on drop.
 ///
 /// # Logging
 ///
-/// `OffThreadLogger` implements [`polog::Logger`], so every `polog` macro
-/// accepts `&mut OffThreadLogger<…>` directly.
+/// `OffThreadLoggerService` implements [`polog::Logger`], so every `polog` macro
+/// accepts `&mut OffThreadLoggerService<…>` directly.
 /// Events flow through the same middleware chain built by
-/// [`OffThreadLoggerBuilder::build`]: filter, offloader, and time enricher.
+/// [`OffThreadLoggerServiceBuilder::build`]: filter, offloader, and time enricher.
 ///
 /// # Shutdown
 ///
-/// Dropping an intact `OffThreadLogger` performs three steps in order:
+/// Dropping an intact `OffThreadLoggerService` performs three steps in order:
 ///
 /// 1. Sends an `Event::Shutdown` to the worker with the [`Block`] backpressure
 ///    policy. This is guaranteed to be delivered unless the worker has already
@@ -44,42 +44,48 @@ use polog_util::OffloaderHandle;
 ///
 /// # Handler clones after shutdown
 ///
-/// [`handler_ref`] returns `&H` where `H: SharedHandler<()>`.
-/// A caller can clone the chain and keep it alive past the `OffThreadLogger`'s
-/// drop.
+/// [`handler_ref`] returns `&H` where `H: Handler<()>`.
+/// A caller can clone the chain and keep it alive past the
+/// `OffThreadLoggerService`'s drop.
 /// Such clones still hold an [`OffloaderHandle`] internally, and events sent
 /// through them after shutdown are accepted into the channel but never read.
 /// This is a deliberate trade to keep `OffloaderHandle` cheap to clone.
 ///
 /// Callers who must keep handler clones across shutdown should drop them
-/// before dropping the `OffThreadLogger`, or accept that late events may be
-/// silently lost.
+/// before dropping the `OffThreadLoggerService`, or accept that late events may
+/// be silently lost.
 ///
 /// # Worker panics
 ///
 /// If the worker panics, `Drop`'s [`join`] returns the panic payload.
 /// `Drop` discards it.
 /// There is no way to observe the panic after the fact because
-/// `OffThreadLogger` owns the only `JoinHandle`.
+/// `OffThreadLoggerService` owns the only `JoinHandle`.
 /// Use [`service_handle`] to check the worker's liveness while the logger is
 /// still alive if this matters.
 ///
 /// [`Block`]: polog_util::OffloaderBackpressurePolicy::Block
-/// [`OffThreadLoggerBuilder::build`]: crate::OffThreadLoggerBuilder::build
+/// [`OffThreadLoggerServiceBuilder::build`]: crate::OffThreadLoggerServiceBuilder::build
 /// [`join`]: std::thread::JoinHandle::join
 /// [`service_handle`]: Self::service_handle
 /// [`take_offloader_handle`]: Self::take_offloader_handle
 /// [`take_service_handle`]: Self::take_service_handle
 /// [`handler_ref`]: polog::Logger::handler_ref
 #[derive(Debug)]
-pub struct OffThreadLogger<H, C> {
-    handler: H,
+pub struct OffThreadLoggerService<H, C>
+where
+    H: ?Sized + 'static + Send + Sync + Handler<()>,
+{
+    handler: Logger<H>,
     offloader_handle: Option<OffloaderHandle<C, !>>,
     service_handle: Option<thread::JoinHandle<()>>,
 }
 
-impl<H, C> OffThreadLogger<H, C> {
-    /// Creates an `OffThreadLogger` from its parts.
+impl<H, C> OffThreadLoggerService<H, C>
+where
+    H: ?Sized + 'static + Send + Sync + Handler<()>,
+{
+    /// Creates an `OffThreadLoggerService` from its parts.
     ///
     /// `handler` is the fully-enriched logging chain that events flow
     /// through.
@@ -94,11 +100,11 @@ impl<H, C> OffThreadLogger<H, C> {
     ///
     /// [type-level documentation]: Self#decomposing
     /// [`JoinHandle`]: std::thread::JoinHandle
-    /// [`OffThreadLoggerBuilder::build`]: crate::OffThreadLoggerBuilder::build
+    /// [`OffThreadLoggerServiceBuilder::build`]: crate::OffThreadLoggerServiceBuilder::build
     #[inline]
     #[must_use]
     pub(crate) const fn new(
-        handler: H,
+        handler: Logger<H>,
         offloader_handle: OffloaderHandle<C, !>,
         service_handle: thread::JoinHandle<()>,
     ) -> Self {
@@ -109,21 +115,31 @@ impl<H, C> OffThreadLogger<H, C> {
         }
     }
 
-    /// Returns the wrapped logging chain.
-    ///
-    /// Equivalent to [`polog::Logger::handler_ref`] but available without
-    /// importing the trait.
-    /// Prefer `handler_ref` in generic code.
-    /// Use this method when the concrete `OffThreadLogger` type is already in
-    /// scope.
+    /// Returns the wrapped logger.
     ///
     /// See the [type-level documentation] for the caveat about clones
     /// surviving past shutdown.
     ///
     /// [type-level documentation]: Self#handler-clones-after-shutdown
     #[inline]
-    pub const fn handler(&self) -> &H {
+    #[must_use]
+    pub const fn logger(&self) -> &Logger<H> {
         &self.handler
+    }
+
+    /// Returns the wrapped logger in erased form.
+    ///
+    /// See the [type-level documentation] for the caveat about clones
+    /// surviving past shutdown.
+    ///
+    /// [type-level documentation]: Self#handler-clones-after-shutdown
+    #[inline]
+    #[must_use]
+    pub fn erased_logger(&self) -> Logger
+    where
+        H: Sized,
+    {
+        self.handler.detached_root().into_erased()
     }
 
     /// Returns a reference to the shutdown signalling handle, if it has not
@@ -137,6 +153,7 @@ impl<H, C> OffThreadLogger<H, C> {
     /// [`take_offloader_handle`]: Self::take_offloader_handle
     /// [type-level documentation]: Self#decomposing
     #[inline]
+    #[must_use]
     pub const fn offloader_handle(&self) -> Option<&OffloaderHandle<C, !>> {
         self.offloader_handle.as_ref()
     }
@@ -174,6 +191,7 @@ impl<H, C> OffThreadLogger<H, C> {
     ///
     /// [`take_service_handle`]: Self::take_service_handle
     #[inline]
+    #[must_use]
     pub const fn service_handle(&self) -> Option<&thread::JoinHandle<()>> {
         self.service_handle.as_ref()
     }
@@ -210,10 +228,10 @@ impl<H, C> OffThreadLogger<H, C> {
     #[inline]
     pub fn register_as_global_log_logger(&self) -> Result<(), log_0_4::SetLoggerError>
     where
-        H: SharedHandler<()> + polog_util::ExternalHandler<()>,
+        H: Handler<()> + polog_util::ExternalHandler<()>,
     {
         use polog_util::bridges::log_0_4::LogBridge;
-        LogBridge::new(self.handler().clone()).try_install_global()
+        LogBridge::new(self.logger().detached_root()).try_install_global()
     }
 
     /// Registers this logger as the process-wide `tracing` subscriber.
@@ -229,10 +247,10 @@ impl<H, C> OffThreadLogger<H, C> {
         &self,
     ) -> Result<(), tracing_0_1::subscriber::SetGlobalDefaultError>
     where
-        H: SharedHandler<()> + polog_util::ExternalHandler<()>,
+        H: Handler<()> + polog_util::ExternalHandler<()>,
     {
         use polog_util::bridges::tracing_0_1::TracingBridge;
-        TracingBridge::new(self.handler().clone()).try_install_global()
+        TracingBridge::new(self.logger().detached_root()).try_install_global()
     }
 
     /// Registers this logger as the process-wide `tracing` subscriber.
@@ -246,14 +264,17 @@ impl<H, C> OffThreadLogger<H, C> {
     #[inline]
     pub fn to_slog_logger(&self) -> slog_2::Logger
     where
-        H: SharedHandler<()> + polog_util::ExternalHandler<()>,
+        H: Handler<()> + polog_util::ExternalHandler<()>,
     {
         use polog_util::bridges::slog_2::SlogBridge;
-        SlogBridge::new(self.handler().clone()).into_slog_logger()
+        SlogBridge::new(self.logger().detached_root()).into_slog_logger()
     }
 }
 
-impl<H, C> Drop for OffThreadLogger<H, C> {
+impl<H, C> Drop for OffThreadLoggerService<H, C>
+where
+    H: ?Sized + 'static + Send + Sync + Handler<()>,
+{
     /// Signals the worker to exit, then joins it.
     ///
     /// See the [type-level documentation] for the full shutdown contract and
@@ -283,32 +304,5 @@ impl<H, C> Drop for OffThreadLogger<H, C> {
         // A worker panic has already been observed by the runtime.
         // Re-panicking here would abort during unwinding.
         drop(handle.join());
-    }
-}
-
-impl<H, C> Logger for OffThreadLogger<H, C>
-where
-    H: SharedHandler<()>,
-{
-    type Handler = H;
-
-    #[inline]
-    fn handler_ref(&self) -> &Self::Handler {
-        &self.handler
-    }
-
-    #[inline]
-    fn handler_mut(&mut self) -> &mut Self::Handler {
-        &mut self.handler
-    }
-
-    #[inline]
-    fn span_id(&self) -> Option<SpanId> {
-        None
-    }
-
-    #[inline]
-    fn child_borrowing_span_kind(&self) -> SpanKind {
-        SpanKind::Nested
     }
 }

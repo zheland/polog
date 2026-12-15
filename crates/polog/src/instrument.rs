@@ -70,10 +70,10 @@ pub trait PollInstrument: Sized {
     /// A plain `F: Future` would not carry the span context into the helper.
     ///
     /// ```rust,ignore
-    /// let deferred = polog::deferred_info_span!(&mut logger, "task"; task_id);
+    /// let deferred = polog::deferred_info_span!(&logger, "task"; task_id);
     /// tokio::task::spawn(
-    ///     (|mut logger| async move {
-    ///         do_async_work(&mut logger).await
+    ///     (|logger| async move {
+    ///         do_async_work(&logger).await
     ///     })
     ///     .poll_instrument(deferred),
     /// );

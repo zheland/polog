@@ -606,12 +606,12 @@ pub mod context;
 pub mod conv;
 pub mod delegators;
 mod external;
-// mod middleware;
+mod middleware;
 pub mod util;
 
 pub use args::*;
 pub use external::*;
-// pub use middleware::*;
+pub use middleware::*;
 /// A re-export of `parking_lot::RwLock`.
 #[cfg(feature = "shared-filter")]
 pub use parking_lot::{Mutex, RwLock};

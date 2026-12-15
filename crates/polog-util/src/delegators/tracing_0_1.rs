@@ -209,6 +209,11 @@ impl ViaTracing {
 
 impl BaseHandler for ViaTracing {
     #[inline]
+    fn is_enabled(&self, descriptor: &'static Descriptor) -> bool {
+        self.is_enabled(descriptor)
+    }
+
+    #[inline]
     fn flush_blocking(&self) {}
 
     #[inline]
@@ -219,11 +224,6 @@ impl<Context> Handler<Context> for ViaTracing
 where
     Context: ContextArgs,
 {
-    #[inline]
-    fn is_enabled(&self, descriptor: &'static Descriptor, _context: &Context) -> bool {
-        self.is_enabled(descriptor)
-    }
-
     #[inline]
     fn log(
         &self,
@@ -550,7 +550,7 @@ mod tests {
     use tracing_core_0_1 as tracing_core;
 
     use crate::Enricher;
-    use crate::delegators::tracing_0_1::{SPAN_ID_GENERATOR, ViaTracing};
+    use crate::delegators::tracing_0_1::ViaTracing;
 
     #[derive(Clone, Debug)]
     pub struct Tracker {
@@ -702,12 +702,11 @@ mod tests {
     where
         S: 'static + Send + Sync + Clone + tracing_0_1::Subscriber,
     {
-        let mut logger =
-            Logger::new_concrete(ViaTracing::new(tracing_core::Dispatch::new(dispatch)));
+        let logger = Logger::new_concrete(ViaTracing::new(tracing_core::Dispatch::new(dispatch)));
         drop(tracker.take_events()); // Drop multiple `RegisterCallsite` messages.
 
         // Test: `Handler::log` with no args.
-        polog::info!(&mut logger, "Message");
+        polog::info!(&logger, "Message");
         assert_eq!(
             tracker.take_events(),
             [
@@ -722,7 +721,7 @@ mod tests {
         );
 
         // Test: `Handler::log` with arguments.
-        polog::info!(&mut logger, "With args"; foo = 1, bar = 2);
+        polog::info!(&logger, "With args"; foo = 1, bar = 2);
         assert_eq!(
             tracker.take_events(),
             [
@@ -737,7 +736,7 @@ mod tests {
         );
 
         // Test: `Handler::enter_span`.
-        let mut span1 = polog::info_span!(&mut logger, "Span");
+        let mut span1 = polog::info_span!(&logger, "Span");
         assert_eq!(
             tracker.take_events(),
             [
@@ -805,11 +804,11 @@ mod tests {
         use crate::Fanout2;
 
         let handler = || ViaTracing::new(tracing_core::Dispatch::new(dispatch.clone()));
-        let mut logger = Logger::new_concrete(Fanout2::new((handler(), handler())));
+        let logger = Logger::new_concrete(Fanout2::new((handler(), handler())));
         drop(tracker.take_events()); // Drop multiple `RegisterCallsite` messages.
 
         // Test: `Handler::log_static`.
-        polog::info!(&mut logger, "Message");
+        polog::info!(&logger, "Message");
         assert_eq!(
             tracker.take_events(),
             [
@@ -834,7 +833,7 @@ mod tests {
 
         // Test: `BaseHandler::generate_span_id` and
         // `Handler::enter_span_static`.
-        let span = polog::info_span!(&mut logger, "Span");
+        let span = polog::info_span!(&logger, "Span");
         assert_eq!(
             tracker.take_events(),
             [
@@ -876,10 +875,10 @@ mod tests {
     where
         S: 'static + Send + Sync + Clone + tracing_0_1::Subscriber,
     {
-        let mut logger = Logger::new(ViaTracing::new(tracing_core::Dispatch::new(dispatch)));
+        let logger = Logger::new(ViaTracing::new(tracing_core::Dispatch::new(dispatch)));
         drop(tracker.take_events()); // Drop multiple `RegisterCallsite` messages.
 
-        let deferred = polog::info_span!(&mut logger, "Polled");
+        let deferred = polog::info_span!(&logger, "Polled");
         let task = tokio::task::spawn(example_async_fn.poll_instrument(deferred));
         task.await.unwrap();
 
@@ -918,23 +917,20 @@ mod tests {
         );
     }
 
-    async fn example_async_fn(mut logger: Logger) {
-        polog::info!(&mut logger, "Some warn!"; 3 * 4);
+    async fn example_async_fn(logger: Logger) {
+        polog::info!(&logger, "Some warn!"; 3 * 4);
         tokio::task::yield_now().await;
-        polog::info!(&mut logger, "Another warn!"; 4 * 5);
+        polog::info!(&logger, "Another warn!"; 4 * 5);
     }
 
     fn test_log_reuse_span_id<S>(dispatch: S, tracker: &Tracker, span_id_offset: u64, polog_id: u64)
     where
         S: 'static + Send + Sync + Clone + tracing_0_1::Subscriber,
     {
-        let mut logger =
-            Logger::new_concrete(ViaTracing::new(tracing_core::Dispatch::new(dispatch)));
+        let logger = Logger::new_concrete(ViaTracing::new(tracing_core::Dispatch::new(dispatch)));
         drop(tracker.take_events()); // Drop multiple `RegisterCallsite` messages.
 
-        let next_span_id = SPAN_ID_GENERATOR.as_inner().load(atomic::Ordering::Relaxed);
-
-        let mut span = polog::info_span!(&mut logger, "Span");
+        let mut span = polog::info_span!(&logger, "Span");
         assert_eq!(
             tracker.take_events(),
             [
@@ -948,11 +944,7 @@ mod tests {
         drop(span);
         assert_eq!(tracker.take_events(), []);
 
-        SPAN_ID_GENERATOR
-            .as_inner()
-            .store(next_span_id, atomic::Ordering::Relaxed);
-
-        let span = polog::info_span!(&mut logger, "Span");
+        let span = polog::info_span!(&logger, "Span");
         assert_eq!(
             tracker
                 .take_events()

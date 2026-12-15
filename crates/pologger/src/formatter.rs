@@ -285,14 +285,10 @@ pub trait Formatter {
 pub enum FormatterEventKind {
     /// A log event.
     Log,
-    /// A nested span entry.
-    NestedEnter,
-    /// A nested span exit.
-    NestedExit,
-    /// A detached span entry.
-    DetachedEnter,
-    /// A detached span exit.
-    DetachedExit,
+    /// A span entry.
+    Enter,
+    /// A span exit.
+    Exit,
     /// An instrumented future poll started.
     TaskPoll,
     /// An instrumented future returned `Pending`.
@@ -1237,10 +1233,8 @@ mod tests {
 
         let all_kinds = [
             Fek::Log,
-            Fek::NestedEnter,
-            Fek::NestedExit,
-            Fek::DetachedEnter,
-            Fek::DetachedExit,
+            Fek::Enter,
+            Fek::Exit,
             Fek::TaskPoll,
             Fek::TaskPending,
             Fek::TaskReady,
@@ -1274,9 +1268,9 @@ mod tests {
         fmt.write_key("span_path")?;
         fmt.begin_array()?;
         for (id, kind, name) in [
-            (Ksi::Root, Fek::NestedEnter, "mod1"),
-            (Ksi::SpanId(span_id), Fek::DetachedEnter, "mod2"),
-            (Ksi::SpanId(span_id), Fek::NestedExit, "mod3"),
+            (Ksi::Root, Fek::Enter, "mod1"),
+            (Ksi::SpanId(span_id), Fek::Enter, "mod2"),
+            (Ksi::SpanId(span_id), Fek::Exit, "mod3"),
         ] {
             fmt.begin_object()?;
             fmt.write_key("kind")?;
@@ -1289,7 +1283,7 @@ mod tests {
         }
         fmt.end_array()?;
 
-        for kind in [Fek::NestedEnter, Fek::NestedExit] {
+        for kind in [Fek::Enter, Fek::Exit] {
             fmt.write_key("target")?;
             fmt.write_target("my-target", kind)?;
             fmt.write_key("module_path")?;
@@ -1309,7 +1303,7 @@ mod tests {
             fmt.write_location_arguments(filename, line, column)?;
         }
 
-        for kind in [Fek::NestedEnter, Fek::NestedExit] {
+        for kind in [Fek::Enter, Fek::Exit] {
             fmt.write_key("message")?;
             fmt.write_message(&"Hello, world!", kind)?;
         }

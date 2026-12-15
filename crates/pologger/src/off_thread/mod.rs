@@ -1,7 +1,7 @@
 mod builder;
 mod config;
-mod logger;
+mod service;
 
 pub use builder::*;
 pub use config::*;
-pub use logger::*;
+pub use service::*;

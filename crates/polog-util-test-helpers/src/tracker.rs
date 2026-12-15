@@ -52,6 +52,17 @@ impl Tracker {
 
 impl BaseHandler for Tracker {
     #[inline]
+    fn is_enabled(&self, descriptor: &'static Descriptor) -> bool {
+        let mut this = self.0.lock().unwrap();
+        this.events.push("is_enabled");
+        if this.details_enabled {
+            this.details
+                .push(format!("is_enabled({:?})", descriptor.message));
+        }
+        true
+    }
+
+    #[inline]
     fn flush_blocking(&self) {
         let mut this = self.0.lock().unwrap();
         this.events.push("flush_blocking");
@@ -94,20 +105,6 @@ impl<Context> Handler<Context> for Tracker
 where
     Context: ContextArgs,
 {
-    #[inline]
-    fn is_enabled(&self, descriptor: &'static Descriptor, context: &Context) -> bool {
-        let mut this = self.0.lock().unwrap();
-        this.events.push("is_enabled");
-        if this.details_enabled {
-            this.details.push(format!(
-                "is_enabled({:?}, {})",
-                descriptor.message,
-                fmt_context(context)
-            ));
-        }
-        true
-    }
-
     #[inline]
     fn log(
         &self,

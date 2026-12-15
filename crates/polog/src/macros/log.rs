@@ -12,23 +12,23 @@
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
-/// polog::log!(&mut logger, polog::Level::Info, "Message on Info level");
+/// polog::log!(&logger, polog::Level::Info, "Message on Info level");
 /// ```
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
 /// let string = String::from("foo");
 /// let non_static_str_ref = string.as_str();
 /// polog::log!(
-///     &mut logger, polog::Level::Debug, "Message";
+///     &logger, polog::Level::Debug, "Message";
 ///     arg1 = "value",
 ///     arg2 = :t non_static_str_ref,
 ///     arg3 = ? (123, true, 'a')
@@ -37,25 +37,25 @@
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
 /// let is_error = true;
 /// let level = if is_error { polog::Level::Error } else { polog::Level::Warn };
-/// polog::log!(&mut logger, :dyn level, "Message"; arg = "abc");
+/// polog::log!(&logger, :dyn level, "Message"; arg = "abc");
 /// ```
 ///
 /// ```rust
 /// # use polog_test_helpers::accept_all::AcceptAll;
-/// # let mut logger = AcceptAll; // Enables args construction.
+/// # let logger = AcceptAll; // Enables args construction.
 /// # {
-/// let mut logger = polog::Discard;
+/// let logger = polog::Discard;
 /// # }
 /// const DESCRIPTOR_REF: &polog::Descriptor =
 ///     polog::log_descriptor_ref!(polog::Level::Debug, "Raw args"; arg1, arg2, arg3);
 /// let args_as_single_tuple = (polog::Arg(123), polog::Arg(234), polog::Arg(345));
-/// polog::log!(&mut logger, descriptor_ref: DESCRIPTOR_REF; :r(args_as_single_tuple));
+/// polog::log!(&logger, descriptor_ref: DESCRIPTOR_REF; :r(args_as_single_tuple));
 /// ```
 ///
 /// # Argument evaluation

@@ -2,17 +2,17 @@
 #![allow(unused_crate_dependencies, reason = "okay in tests")]
 
 use polog::LevelFilter;
-use polog_test_helpers::check_external_handler::check_external_handler_fns;
-use polog_test_helpers::tracker::Tracker;
 use polog_util::{BaseExternalHandler, Enricher};
+use polog_util_test_helpers::check_external_handler::check_external_handler_fns;
+use polog_util_test_helpers::tracker::Tracker;
 
 #[test]
 fn test_enricher_external() {
     let tracker = Tracker::default();
-    let mut logger = Enricher::new(tracker.clone(), || 123);
+    let handler = Enricher::new(tracker.clone(), || 123);
 
-    assert_eq!(logger.max_level_external(), LevelFilter::Trace);
-    check_external_handler_fns(&mut logger, &());
+    assert_eq!(handler.max_level_external(), LevelFilter::Trace);
+    check_external_handler_fns(handler.handler());
     assert_eq!(
         tracker.take_events(),
         &[
