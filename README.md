@@ -149,6 +149,7 @@ where
 
 ## Comparison with Existing Crates
 
+
 | Feature / Aspect | [`polog`] | [`log`] | [`tracing`] | [`slog`] |
 |:----------------:|:---------:|:-------:|:-----------:|:--------:|
 | Maturity | ⚠️ Not yet mature | ✅ Mature | ✅ Mature | ✅ Mature |
@@ -163,17 +164,16 @@ where
 | Value bounds (without modifiers) | ✅ `IntoSendable + Display` | ✅ `log::kv::ToValue` | ⚠️ Sealed `tracing::Value` | ✅ `slog::Value` |
 | Supports formatting modifiers | `%`, `?`, `#%`, `#?` | `:%`, `:?` | `%`, `?` | `%`, `?`, `#%`, `#?` |
 | Structured value output | ⚠️ `Display` text<br>by default | ⚠️ Primitives | ⚠️ Primitives | ✅ `Serializer` |
-| Sync logger overhead | ✅ None for generic logger | ⚠️ `&dyn VisitSource` | ⚠️ `&dyn Visit` | ⚠️ `&dyn KV` |
-| Async logger overhead<br>for non‑primitive types| ✅ `IntoSendable` (can be no‑op) | ⚠️ `format!` | ⚠️ `format!` | ⚠️ `format!` |
+| Logger overhead<br>per event | ⚠️ Type-erased handler | ⚠️ Type-erased handler | ⚠️ Type-erased handler | ⚠️ Type-erased handler |
+| Sync logger overhead<br>per argument | ⚠️ Type-erased getter & formatter | ⚠️ Type-erased visitor | ⚠️ Type-erased visitor | ⚠️ Type-erased serializer |
+| Async logger overhead<br>for non‑primitive types| ✅ `IntoSendable`<br>(can be no‑op) | ⚠️ `format!` | ⚠️ `format!` | ⚠️ `format!` |
 | Static descriptor | ✅ Location, Level,<br>Message, Key names | ⛔️ No | ✅ Location, Level,<br>Message, Key names | ✅ Location, Level |
 | Compile‑time filtering<br>via Cargo features | ⛔️ No | ✅ `max_level_*` | ✅ `max_level_*` | ✅ `slog‑max‑level-*` |
-| Disabled events<br>eliminated at compile time | ⚠️ Via optimizer const‑folding | ✅ Always | ✅ Always | ✅ Always |
 | Non‑const log level | ⚠️ Emulated by the macro codegen | ✅ Yes | ⛔️ No | ⛔️ No |
 | Global logger support | ⛔️ No | ✅ Yes | ✅ Yes | ⛔️ No |
 | Parameterized logger support | ✅ Yes | ✅ Yes | ⚠️ `with_dispatch` | ✅ Yes |
 | API Complexity | ⚠️ Moderate<br>(send behavior modifiers) | ✅ Simple | ✅ Simple | ✅ Simple |
-| Monomorphization | ✅ Full | ⚠️ `dyn`‑heavy API | ⚠️ `dyn`‑heavy API | ⚠️ `dyn`‑heavy API |
-| Compile‑time impact | ⚠️ Potentially high,<br/>depends on monomorphization | ✅ Low | ⚠️ Moderate,<br/>complex macro codegen | ✅ Simple |
+| Compile‑time impact | ✅ Low | ✅ Low | ⚠️ Moderate,<br/>complex macro codegen | ✅ Low |
 | Ecosystem | ⚠️ Only [`polog`], [`polog-util`]<br/>and [`pologger`] | ✅ Huge | ✅ Huge | ⚠️ Moderate |
 
 The [`polog` README][polog-readme] documents each row in more detail and answers why the

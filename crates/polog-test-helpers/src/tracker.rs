@@ -3,7 +3,7 @@
 use core::{fmt, mem};
 use std::sync::{Arc, Mutex};
 
-use polog::{BaseHandler, ContextArgs, Descriptor, LogArgs, Handler, SpanId};
+use polog::{BaseHandler, ContextArgs, Descriptor, Handler, LogArgs, SpanId};
 
 #[doc(hidden)]
 #[derive(Clone, Default, Debug)]

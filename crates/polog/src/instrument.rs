@@ -46,9 +46,9 @@ pub trait PollInstrument: Sized {
     ///
     /// # Factory shape
     ///
-    /// The factory is `FnOnce(Logger<H>) -> F`, not a plain `F: Future`, because
-    /// the per-poll span's logger only exists *after* the deferred span has been
-    /// materialized.
+    /// The factory is `FnOnce(Logger<H>) -> F`, not a plain `F: Future`,
+    /// because the per-poll span's logger only exists *after* the deferred span
+    /// has been materialized.
     /// The factory receives a [`Logger`] sharing the poll span's handler and
     /// [`SpanId`], and returns the future to instrument.
     /// Events logged through that logger and child spans created from it are

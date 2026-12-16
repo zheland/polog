@@ -7,8 +7,8 @@ use polog_util::OffloaderHandle;
 ///
 /// # Logging
 ///
-/// `OffThreadLoggerService` implements [`polog::Logger`], so every `polog` macro
-/// accepts `&mut OffThreadLoggerService<…>` directly.
+/// `OffThreadLoggerService` implements [`polog::Logger`], so every `polog`
+/// macro accepts `&mut OffThreadLoggerService<…>` directly.
 /// Events flow through the same middleware chain built by
 /// [`OffThreadLoggerServiceBuilder::build`]: filter, offloader, and time enricher.
 ///

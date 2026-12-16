@@ -374,11 +374,8 @@ where
 ///   to get the correct data, and it is fenced off behind a feature flag
 ///   because a minor slog release may break it.
 #[inline]
-fn log<D>(
-    logger: &slog::Logger<D>,
-    descriptor: &Descriptor,
-    args: &(dyn '_ + polog::LogArgs<'_>),
-) where
+fn log<D>(logger: &slog::Logger<D>, descriptor: &Descriptor, args: &(dyn '_ + polog::LogArgs<'_>))
+where
     D: Send + Sync + slog::Drain<Ok = (), Err = !>,
 {
     let level = level_into_foreign_approx(descriptor.level);

@@ -425,7 +425,7 @@ releases.
 
 - `:f(fmt_string, ..args)` formats the argument using a Rust formatting
   string. `:f` cannot be combined with send or format modifiers.
-- `:r(..args)` passes multiple log arguments as a single `Args` tuple.
+- `:r (..args)` passes multiple log arguments as a single `Args` tuple.
   `:r` cannot be combined with send or format modifiers and can be used only
   with a separately specified descriptor.
 

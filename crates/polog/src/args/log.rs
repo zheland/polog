@@ -1,7 +1,6 @@
-use core::fmt::{self, Display};
-
 #[cfg(feature = "alloc")]
 use alloc::sync::Arc;
+use core::fmt::{self, Display};
 
 use crate::{Args, DynArgs, DynDisplayableArgs, IntoSendable, private};
 
@@ -44,8 +43,8 @@ impl<'a, T> LogArgs<'a> for T where T: 'a + ?Sized + DynDisplayableArgs<'a> + Ta
 ///
 /// Implemented for any type that:
 /// - is displayable in place via [`DynDisplayableArgs`], and
-/// - converts via [`IntoSendable`] to a `'static` displayable form, so that
-///   an off-thread handler can format it after the tuple has crossed a thread
+/// - converts via [`IntoSendable`] to a `'static` displayable form, so that an
+///   off-thread handler can format it after the tuple has crossed a thread
 ///   boundary.
 ///
 /// `Args` is implied transitively: `DynDisplayableArgs<'a>` extends

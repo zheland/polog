@@ -44,7 +44,7 @@ use crate::{Arg, UnsafeSendablePtr, ViaAltDebug, ViaAltDisplay, ViaDebug, ViaDis
 /// # );
 /// #
 /// fn log_smth<'a>(
-///     logger: &mut impl polog::Logger,
+///     logger: &polog::Logger,
 ///     arg1: impl Display + IntoSendable<Sendable: Display>,
 ///     arg2: impl Display + TemporaryIntoSendable<Sendable: Display>,
 ///     arg3: &'a (impl Display + ToSendable<'a, Sendable: Display>),
@@ -132,7 +132,7 @@ pub trait IntoSendable {
 /// # );
 /// #
 /// fn log_smth<'a>(
-///     logger: &mut impl polog::Logger,
+///     logger: &polog::Logger,
 ///     arg1: impl Display + IntoSendable<Sendable: Display>,
 ///     arg2: impl Display + TemporaryIntoSendable<Sendable: Display>,
 ///     arg3: &'a (impl Display + ToSendable<'a, Sendable: Display>),
@@ -218,7 +218,7 @@ pub trait TemporaryIntoSendable {
 /// # );
 /// #
 /// fn log_smth<'a>(
-///     logger: &mut impl polog::Logger,
+///     logger: &polog::Logger,
 ///     arg1: impl Display + IntoSendable<Sendable: Display>,
 ///     arg2: impl Display + TemporaryIntoSendable<Sendable: Display>,
 ///     arg3: &'a (impl Display + ToSendable<'a, Sendable: Display>),
@@ -309,7 +309,7 @@ pub trait ToSendable<'a> {
 /// # );
 /// #
 /// fn log_smth<'a>(
-///     logger: &mut impl polog::Logger,
+///     logger: &polog::Logger,
 ///     arg1: impl Display + IntoSendable<Sendable: Display>,
 ///     arg2: impl Display + TemporaryIntoSendable<Sendable: Display>,
 ///     arg3: &'a (impl Display + ToSendable<'a, Sendable: Display>),

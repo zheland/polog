@@ -43,8 +43,8 @@
 ///   [`BaseHandler::should_panic_on_bug`] returns `true`, the macro panics
 ///   after logging.
 ///
-/// The level-specific variants ([`some_or_error!`], [`some_or_warn!`], and so on)
-/// fix `$level` to a non-panic level and never panic.
+/// The level-specific variants ([`some_or_error!`], [`some_or_warn!`], and so
+/// on) fix `$level` to a non-panic level and never panic.
 ///
 /// [`log!`]: crate::log!
 /// [`some_or_error!`]: crate::some_or_error
@@ -172,8 +172,8 @@ macro_rules! some_or_log {
 ///   [`BaseHandler::should_panic_on_bug`] returns `true`, the macro panics
 ///   after logging.
 ///
-/// The level-specific variants ([`none_or_error!`], [`none_or_warn!`], and so on)
-/// fix `$level` to a non-panic level and never panic.
+/// The level-specific variants ([`none_or_error!`], [`none_or_warn!`], and so
+/// on) fix `$level` to a non-panic level and never panic.
 ///
 /// [`log!`]: crate::log!
 /// [`none_or_error!`]: crate::none_or_error
@@ -304,7 +304,7 @@ macro_rules! none_or_log {
 /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # do_smth(Err("abc"), "some path", &logger);
 ///
-/// fn do_smth(smth: Result<u32, &str>, path: &str, logger: &mut impl polog::Logger) {
+/// fn do_smth(smth: Result<u32, &str>, path: &str, logger: &polog::Logger) {
 ///     let _value = polog::ok_or_log!(
 ///         smth, logger, polog::Level::Error,
 ///         "Unexpected Err in something";
@@ -463,7 +463,7 @@ macro_rules! ok_or_log {
 /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
 /// # do_smth(Ok("abc"), "some path", &logger);
 ///
-/// fn do_smth(smth: Result<&str, u32>, path: &str, logger: &mut impl polog::Logger) {
+/// fn do_smth(smth: Result<&str, u32>, path: &str, logger: &polog::Logger) {
 ///     let _value = polog::err_or_log!(
 ///         smth, logger, polog::Level::Error,
 ///         "Unexpected Ok in something";
@@ -837,7 +837,7 @@ macro_rules! define_level_macro {
         /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
         /// # do_smth(Err("abc"), "some path", &logger);
         ///
-        /// fn do_smth(smth: Result<u32, &str>, path: &str, logger: &mut impl polog::Logger) {
+        /// fn do_smth(smth: Result<u32, &str>, path: &str, logger: &polog::Logger) {
         #[doc = concat!(
             "    let _value = polog::", ::core::stringify!($macro), "!("
         )]
@@ -957,7 +957,7 @@ macro_rules! define_level_macro {
         /// # let logger = polog::Logger::new(AcceptAll); // Enables args construction.
         /// # do_smth(Ok("abc"), "some path", &logger);
         ///
-        /// fn do_smth(smth: Result<&str, u32>, path: &str, logger: &mut impl polog::Logger) {
+        /// fn do_smth(smth: Result<&str, u32>, path: &str, logger: &polog::Logger) {
         #[doc = concat!(
             "    let _value = polog::", ::core::stringify!($macro), "!("
         )]

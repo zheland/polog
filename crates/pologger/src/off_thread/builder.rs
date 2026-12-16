@@ -306,12 +306,12 @@ impl From<!> for BuildOffThreadLoggerError {
 mod tests {
     use alloc::sync::Arc;
     use core::fmt;
-    use polog::BaseHandler;
-    #[cfg(all(feature = "log-0-4", feature = "slog-2", feature = "tracing-0-1"))]
-    use polog::Logger;
     use std::thread;
 
     use parking_lot::{Mutex, RwLock};
+    use polog::BaseHandler;
+    #[cfg(all(feature = "log-0-4", feature = "slog-2", feature = "tracing-0-1"))]
+    use polog::Logger;
     use polog_util::{OffloaderHandle, OwningFilterRules};
 
     use crate::{

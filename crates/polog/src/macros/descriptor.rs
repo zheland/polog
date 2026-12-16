@@ -243,10 +243,10 @@ macro_rules! __descriptor_impl {
 /// # Syntax
 ///
 /// Accepted forms include:
-/// - `log_descriptor_ref!( $(:dyn)? $level:expr $(, target: $target:expr)?
-///   $(, $message:expr)? $(; $($arg),* $(,)? )? )`
-/// - `log_descriptor_ref!( $(:dyn)? $level:expr $(, target: $target:expr)?
-///   $(, $message:expr)? $(, keys: $keys:expr $(,)? )? )`
+/// - `log_descriptor_ref!( $(:dyn)? $level:expr $(, target: $target:expr)? $(,
+///   $message:expr)? $(; $($arg),* $(,)? )? )`
+/// - `log_descriptor_ref!( $(:dyn)? $level:expr $(, target: $target:expr)? $(,
+///   $message:expr)? $(, keys: $keys:expr $(,)? )? )`
 /// - `log_descriptor_ref!( descriptor: $descriptor:expr $(,)? )`
 /// - `log_descriptor_ref!( descriptor_ref: $descriptor_ref:expr $(,)? )`
 ///
@@ -313,8 +313,8 @@ macro_rules! log_descriptor_ref {
 /// # Syntax
 ///
 /// Accepted forms include:
-/// - `span_descriptor_ref!( $(:dyn)? $level:expr $(, target: $target:expr)?
-///   $(, $message:expr)? $(; $($arg),* $(,)? )? )`
+/// - `span_descriptor_ref!( $(:dyn)? $level:expr $(, target: $target:expr)? $(,
+///   $message:expr)? $(; $($arg),* $(,)? )? )`
 /// - `span_descriptor_ref!( $level:expr $(, target: $target:expr)? $(,
 ///   $message:expr)? $(, keys: $keys:expr $(,)? )? )`
 /// - `span_descriptor_ref!( descriptor: $descriptor:expr $(,)? )`

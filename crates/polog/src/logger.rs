@@ -4,12 +4,11 @@ use core::fmt;
 #[cfg(not(feature = "alloc"))]
 use core::marker::PhantomData;
 
-use crate::Handler;
 #[cfg(feature = "alloc")]
 use crate::SpanIdGenerator;
 #[cfg(not(feature = "alloc"))]
 use crate::default_log_related_panic;
-use crate::{Descriptor, Level, LogArgs, SpanId};
+use crate::{Descriptor, Handler, Level, LogArgs, SpanId};
 
 /// A frontend for emitting events and managing spans.
 ///
