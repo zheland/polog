@@ -6,7 +6,7 @@ use crate::{BaseExternalHandler, ExternalArgs, ExternalDescriptor, ExternalHandl
 ///
 /// An event or span is only propagated to the wrapped [`Handler`] when the
 /// filter accepts it.
-/// Because the filter runs inside [`Handler::try_enable`], filtered-out events
+/// Because the filter runs inside [`BaseHandler::is_enabled`], filtered-out events
 /// do not cause the argument tuple to be constructed by the caller, and
 /// per-event context is not built by the wrapped handler.
 ///
@@ -59,7 +59,7 @@ pub struct Filter<H, F> {
 ///
 /// Implemented by every built‑in filter and by every closure
 /// `Fn(&'static Descriptor) -> bool`.
-/// Used by [`Filter`] to short‑circuit `try_enable` before constructing any
+/// Used by [`Filter`] to short‑circuit `is_enabled` before constructing any
 /// per‑event data.
 pub trait FilterFn {
     /// Returns `true` if the descriptor passes the filter.
@@ -69,7 +69,7 @@ pub trait FilterFn {
     ///
     /// Returning a tighter filter than `LevelFilter::ALL` lets the wrapped
     /// handler (or a foreign facade that consults this value) skip entire
-    /// levels at the call site, before `try_enable` is even reached.
+    /// levels at the call site, before `is_enabled` is even reached.
     /// Returning `LevelFilter::ALL` means "no early‑out hint available".
     fn max_level(&self) -> LevelFilter;
 }

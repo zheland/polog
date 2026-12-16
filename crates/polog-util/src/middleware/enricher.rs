@@ -10,16 +10,6 @@ use crate::{BaseExternalHandler, ExternalArgs, ExternalDescriptor, ExternalHandl
 /// calls [`EnricherFn::call`] and appends the produced value to the context
 /// tuple via [`DebuggableMixedArgsBuilder::with_debuggable_arg`].
 ///
-/// # Placement
-///
-/// The factory runs inside [`Handler::try_enable`], so the produced value
-/// reflects the calling thread's view of the environment:
-///
-/// - Placed before an [`OffloaderHandle`], the value is captured on the
-///   caller's thread (`SystemTime::now`, `Instant::now`, `thread::current`).
-/// - Placed after an `OffloaderHandle`, the value is captured on the worker
-///   thread.
-///
 /// # Cost
 ///
 /// [`EnricherFn::call`] runs once per event and once per lifecycle event of

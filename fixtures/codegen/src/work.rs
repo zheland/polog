@@ -1,7 +1,7 @@
 #[cfg(feature = "more-args")]
 fn gen_trace_id_and_data() -> ([u8; 8], [u8; 8]) {
-    use rand::distr::Alphanumeric;
     use rand::RngExt;
+    use rand::distr::Alphanumeric;
 
     let mut rng = rand::rng();
     let mut trace_id = [0u8; 8];
@@ -29,7 +29,7 @@ macro_rules! m {
             use rand::distr::{Alphanumeric, SampleString};
 
             #[inline]
-            pub fn compute_cost_sync(span: &mut Span<'_>) -> u64 {
+            pub fn compute_cost_sync(span: &Span) -> u64 {
                 let price = rand::random_range($pmin..=$pmax);
                 log!(span, stringify!($name), price);
 
@@ -87,7 +87,7 @@ macro_rules! m {
                                 i, :t trace_id, :t ? trace_data
                             );
                             #[cfg(all(not(feature = "span"), feature = "polog"))]
-                            let polog = ::polog::Logger::transparent_borrowing_span(&span.polog);
+                            let polog = ::polog::Logger::detached(&span.polog);
 
                             $crate::common::Span {
                                 #[cfg(all(feature = "span", feature = "tracing"))]
@@ -96,8 +96,6 @@ macro_rules! m {
                                 slog,
                                 #[cfg(feature = "polog")]
                                 polog,
-                                #[cfg(not(feature = "polog"))]
-                                _lt: core::marker::PhantomData,
                             }
                         };
 
@@ -132,7 +130,7 @@ macro_rules! m {
             }
 
             #[inline]
-            pub async fn compute_cost_async(span: DetachedLogger) -> u64 {
+            pub async fn compute_cost_async(mut span: DetachedLogger) -> u64 {
                 let mut set = tokio::task::JoinSet::<u64>::new();
 
                 let price = rand::random_range($pmin..=$pmax);

@@ -19,17 +19,14 @@
 //!
 //! `polog-util` provides:
 //! - Middleware that wraps any [`Handler`]: [`Filter`], [`Fanout`],
-//!   [`Enricher`], [`OffloaderHandle`], [`Shared`].
-//! - Middleware that wraps a [`BorrowingHandler`]: [`BorrowingFanout`].
+//!   [`Enricher`], [`OffloaderHandle`].
 //! - Inbound foreign-facade adapters that normalize events from `log`, `slog`,
 //!   and `tracing` into the `polog` handler chain: [`LogBridge`],
 //!   [`SlogBridge`], [`TracingBridge`], and the [`ExternalHandler`] family.
 //! - Delegators to other ecosystems: [`ViaLog`], [`ViaSlog`], [`ViaTracing`].
-//! - Type‑erased argument wrappers: [`TypeErasedArgs`],
-//!   [`TypeErasedArcLogArgs`], [`TypeErasedArcContextArgs`].
 //! - Type-erased foreign-event metadata and arguments:
 //!   [`TypeErasedExternalDescriptor`], [`TypeErasedExternalArgs`].
-//! - Typed argument access and downcasting via [`MixedArgsExt`].
+//! - Typed argument access and downcasting via [`ArgsExt`].
 //! - Conversion functions between `polog::Level`/`LevelFilter` and
 //!   `log`/`slog`/`tracing` types under `conv` module.
 //! - Context wrappers for middleware‑injected values under `Context`:
@@ -92,12 +89,10 @@
 //!
 //! | Item | Kind | Accepts from | Forwards to | Fanin | Fanout | Notes |
 //! |:--|:--|:--|:--|:--:|:--:|:--|
-//! | [`Filter<H, F>`] | Middleware | Chain | Wrapped `H` if accepted | if `H` | no | Runs inside `try_enable`. Place near the call site. |
+//! | [`Filter<H, F>`] | Middleware | Chain | Wrapped `H` if accepted | if `H` | no | Runs inside `is_enabled`. Place near the call site. |
 //! | [`Enricher<H, F>`] | Middleware | Chain | Wrapped `H`, with one injected context arg | if `H` | no | Placement decides which thread's time/identity is observed. |
-//! | [`Shared<H>`] | Middleware | Chain | Wrapped `H` via `Arc<Mutex<H>>` | **yes** | no | Makes any `Handler` usable by `polog` macros and a fanin. The target need not be `SharedHandler`. |
 //! | [`OffloaderHandle`] | Middleware | Chain | Wrapped `H`, on the worker thread | **yes** | no | Makes any `Handler` usable by `polog` macros and a fanin. The target need not be `SharedHandler`. |
-//! | [`Fanout<Hs, N>`] | Middleware | Chain | Multiple branches | if all `Hs` | **yes** | `Arc`-shares args when more than one branch accepts. Use when at least one branch is not a `BorrowingHandler`. |
-//! | [`BorrowingFanout<Hs, N>`] | Middleware | Chain | Multiple branches | if all `Hs` | **yes** | Avoids the `Arc`. **preferred** when every branch implements `BorrowingHandler`. |
+//! | [`Fanout<Hs, N>`] | Middleware | Chain | Multiple branches | if all `Hs` | **yes** | Shares the args when more than one branch accepts. |
 //! | [`Either<H1, H2>`] | Middleware | Chain | Exactly one branch | if `H1` and `H2` | no | Runtime selection. Both arms must agree on `EnrichedContext`. |
 //! | [`LogBridge<H>`] | Bridge | `log` | Wrapped `H` | — | — | Chain input. Spans become regular records. |
 //! | [`SlogBridge<H>`] | Bridge | `slog` | Wrapped `H` | — | — | Chain input. Spans become regular records. |
@@ -105,27 +100,16 @@
 //! | [`ViaLog`] | Delegator | Chain | [`log::Log`] | **yes** | — | Chain output. Spans become regular records. |
 //! | [`ViaSlog`] | Delegator | Chain | [`slog::Logger`] | **yes** | — | Chain output. Spans become regular records. |
 //! | [`ViaTracing`] | Delegator | Chain | [`tracing::Dispatch`] | **yes** | — | Chain output, including span lifecycle. |
-//! | [`Pologger`] from [`pologger`] crate | Backend | Chain | Formatter & I/O | no | — | Reference backend. Not a `SharedHandler`. Wrap in `Shared` or `OffloaderHandle` to get fanin. |
+//! | [`Pologger`] from [`pologger`] crate | Backend | Chain | Formatter & I/O | no | — | Reference backend. |
 //!
-//! Notes:
-//!
-//! - **Prefer `BorrowingFanout` when every branch implements
-//!   `BorrowingHandler`.** It avoids the `Arc` that `Fanout` allocates in the
-//!   multi-accept case. Use `Fanout` when at least one branch is not a
-//!   `BorrowingHandler`.
-//! - **`Shared` and `OffloaderHandle` are the two ways to feed a
-//!   non-`SharedHandler` backend from multiple producers.** `Shared` wraps the
-//!   target in `Arc<Mutex<H>>` and makes it usable by `polog` macros.
-//!   `OffloaderHandle` is itself a `SharedHandler` whose target is owned by
-//!   `OffloaderService` and therefore need not be shared.
-//! - **Bridges are chain inputs. Delegators and `Pologger` are chain outputs.**
-//!   Filters, enrichers, fanouts, offloaders, and `Either` sit in between.
+//! Bridges are chain inputs. Delegators and `Pologger` are chain outputs.
+//! Filters, enrichers, fanouts, offloaders, and `Either` sit in between.
 //!
 //! ## Placement
 //!
 //! Order matters along the chain from call site to backend.
 //!
-//! 1. **`Filter` closest to the call site.** `Filter` runs inside `try_enable`.
+//! 1. **`Filter` closest to the call site.** `Filter` runs inside `is_enabled`.
 //!    Placed before [`OffloaderHandle`], filtered events never reach the
 //!    channel and never pay for argument conversion or dispatch. Placed after
 //!    `OffloaderHandle`, the event has already been sent by the time the filter
@@ -141,14 +125,6 @@
 //!    expensive work — formatting, I/O, channel processing — onto a dedicated
 //!    worker that owns the backend. `OffloaderHandle` should wrap the backend
 //!    directly, or wrap only cheap middleware in front of it.
-//! 4. **Prefer `BorrowingFanout`, fall back to `Fanout`.** Use
-//!    [`BorrowingFanout`] when every branch implements [`BorrowingHandler`]. It
-//!    skips the `Arc` allocation that [`Fanout`] pays in the multi-accept case.
-//!    Use `Fanout` when at least one branch is not a `BorrowingHandler`.
-//!    `BorrowingFanout` cannot wrap [`OffloaderHandle`], [`Enricher`], or
-//!    [`Shared`]. Either use `Fanout`, or place the `BorrowingFanout` on the
-//!    worker side of an `OffloaderHandle` — the offloader's inner handler can
-//!    be a `BorrowingFanout` of two `BorrowingHandler` branches.
 //!
 //!
 //! # API Cheat Sheet
@@ -160,12 +136,10 @@
 //! | [`Filter<H, F>`] | Filters events and spans using a [`FilterFn`]. |
 //! | [`FilterRules`] | `RUST_LOG`‑style filter rules with longest‑prefix‑wins matching. |
 //! | [`MaxLevel`], [`ConstMaxLevel<M>`], [`Target`], [`TargetPrefix`], [`All`], [`Any`], [`Always`], [`Never`], [`Not<F>`] | Composable [`FilterFn`] implementations. |
-//! | [`Fanout<Hs, N>`], [`Fanout1`]…[`Fanout4`] | Delivers events and spans to up to four handlers, sharing args through `Arc` when more than one accepts. |
-//! | [`BorrowingFanout<Hs, N>`], [`BorrowingFanout1`]…[`BorrowingFanout4`] | Like `Fanout`, but dispatches through `BorrowingHandler` and skips the `Arc` allocation. |
+//! | [`Fanout<Hs, N>`], [`Fanout1`]…[`Fanout4`] | Delivers events and spans to up to four handlers, sharing the args. |
 //! | [`Enricher<H, F>`] | Injects `F::Output` as a context argument before delegating. |
-//! |[ `EnricherFn`] | Trait for enricher output factories. Implemented for `Fn() -> T` closures. |
+//! | [`EnricherFn`] | Trait for enricher output factories. Implemented for `Fn() -> T` closures. |
 //! | [`SystemTimeEnricher<H>`], [`MonotonicEnricher<H>`] | Built‑in `Enricher` aliases over [`SystemTimeEnricherFn`] and `MonotonicEnricherFn`. |
-//! | [`Shared<H>`] | Makes a non‑shared [`Handler`] shareable across threads via `Arc<Mutex<H>>`. |
 //! | [`Either<H1, H2>`] | Runtime selection between two handlers. |
 //! | [`OffloaderHandle<Context, CustomEvent>`] | The [`Handler`] and [`SharedHandler`] frontend of the offload middleware. |
 //! | [`OffloaderService<H, Context, CustomEvent, CustomHandler>`] | Owns the backend and runs the worker. |
@@ -221,11 +195,8 @@
 //!
 //! | Item | Behavior |
 //! |:--:|:--|
-//! | [`TypeErasedArgs<T>`] | Transparent wrapper that forwards `MixedArgs` behavior and can be stored behind `Arc`. |
-//! | [`TypeErasedArcLogArgs`] | `TypeErasedArgs<Arc<dyn … + DisplayableMixedArgs<'static>>>`. |
-//! | [`TypeErasedArcContextArgs`] | `TypeErasedArgs<Arc<dyn … + AnyDebuggableMixedArgs<'static>>>`. |
-//! | [`MixedArgsExt`] | Typed downcasting: `try_nth_arg_as::<T>(i)`, `type_filtered_nth_arg::<T>(i)`, `type_filtered_num_args::<T>()`. |
-//! | [`AnyDynMixedArgs`], [`AnyDisplayableMixedArgs`], [`AnyDebuggableMixedArgs`] and their `…Builder` counterparts | Marker traits combining `Any` with the argument traits, for downcasting to a concrete tuple. |
+//! | [`ArgsExt`] | Typed downcasting: `try_nth_arg_as::<T>(i)`, `type_filtered_nth_arg::<T>(i)`, `type_filtered_num_args::<T>()`. |
+//! | [`AnyDynArgs`], [`AnyDisplayableArgs`], [`AnyDebuggableArgs`] and their `…Builder` counterparts | Marker traits combining `Any` with the argument traits, for downcasting to a concrete tuple. |
 //!
 //! ## Context wrappers
 //!
@@ -359,35 +330,15 @@
 //!
 //! [`ViaLog`], [`ViaSlog`] and [`ViaTracing`] are structured the same way.
 //!
-//! ## Type-erased arguments
-//!
-//! Custom handlers that need to store arguments beyond a call boundary — for
-//! example to send them through an `mpsc` channel — can use the type‑erased
-//! wrappers:
-//!
-//! ```rust
-//! # #[cfg(feature = "alloc")] {
-//! use std::sync::Arc;
-//!
-//! use polog_util::{TypeErasedArcLogArgs, TypeErasedArgs};
-//!
-//! fn convert(args: impl polog::IntoSendable<Sendable: polog::DisplayableMixedArgs<'static>>) {
-//!     let args: TypeErasedArcLogArgs = TypeErasedArgs::new(Arc::new(args.into_sendable()));
-//!     // ..
-//! }
-//! # convert((polog::Arg(123)));
-//! # }
-//! ```
-//!
 //! ## Typed argument access in `log_static`
 //!
 //! The `log_static` method of [`Handler`] receives `Args: StaticLogArgs`,
 //! which carries the `'static` bound needed for typed downcasting:
 //!
 //! ```rust
-//! use polog_util::MixedArgsExt;
+//! use polog_util::ArgsExt;
 //!
-//! fn convert(args: impl 'static + polog::DisplayableMixedArgs<'static>) {
+//! fn convert(args: impl 'static + polog::DisplayableArgs<'static>) {
 //!     for i in 0..args.num_args() {
 //!         if let Some(name) = args.try_nth_arg_as::<&'static str>(i) {
 //!             // `name` is the borrowed `&'static str`, not its formatted form.
@@ -411,7 +362,6 @@
 //! | `fanout` | no | Enables the fanout middleware. | `alloc`, `dep:dashmap` (transitive `std`) |
 //! | `offloader` | no | Enables the offloading middleware. | `std`, `dep:crossbeam-channel`, `dep:oneshot`, `oneshot/std` |
 //! | `offloader-support-tokio` | no | Enables `tokio::task::block_in_place` during offloader flush‑on‑panic when running on a multi‑thread Tokio runtime. | `offloader`, `dep:tokio`, `tokio/rt`, `tokio/rt-multi-thread` |
-//! | `shared` | no | Enables the sharing middleware. | `alloc`, `dep:parking_lot` (transitive `std`) |
 //! | `shared-filter` | no | Enables filter implementations for `Arc<RwLock<F>>`. | `alloc`, `dep:parking_lot` (transitive `std`) |
 //! | `either-1` | no | Enables integrations for `either = "1"` crate types, including `either::Either` implementations. | `dep:either` (version = 1) |
 //! | `log-0-4` | no | Enables integrations for `log = "0.4"` crate types, including `conv::log_0_4`, [`LogBridge`], and [`ViaLog`]. | `dep:log` (version = 0.4), `log/kv` |
@@ -535,15 +485,12 @@
 //! [`Fanout<Hs, N>`]: struct.Fanout.html
 //! [`BorrowingFanout`]: struct.BorrowingFanout.html
 //! [`BorrowingFanout<Hs, N>`]: struct.BorrowingFanout.html
-//! [`Shared`]: struct.Shared.html
-//! [`Shared<H>`]: struct.Shared.html
 //! [`OffloaderHandle`]: struct.OffloaderHandle.html
-//! [`TypeErasedArgs`]: struct.TypeErasedArgs.html
 //! [`TypeErasedArcLogArgs`]: type.TypeErasedArcLogArgs.html
 //! [`TypeErasedArcContextArgs`]: type.TypeErasedArcContextArgs.html
 //! [`TypeErasedExternalDescriptor`]: struct.TypeErasedExternalDescriptor.html
 //! [`TypeErasedExternalArgs`]: struct.TypeErasedExternalArgs.html
-//! [`MixedArgsExt`]: trait.MixedArgsExt.html
+//! [`ArgsExt`]: trait.ArgsExt.html
 //! [`FilterRules`]: struct.FilterRules.html
 //! [`FilterRules::parse`]: struct.FilterRules.html#method.parse
 //! [`MaxLevel`]: filters::struct.MaxLevel.html
@@ -582,10 +529,9 @@
 //! [`ExternalArgValue<'_>`]: enum.ExternalArgValue.html
 //! [`ViaLog<L>`]: delegators::log_0_4::struct.ViaLog.html
 //! [`ViaSlog<D>`]: delegators::slog_2::struct.ViaSlog.html
-//! [`TypeErasedArgs<T>`]: struct.TypeErasedArgs.html
-//! [`AnyDynMixedArgs`]: trait.AnyDynMixedArgs.html
-//! [`AnyDisplayableMixedArgs`]: trait.AnyDisplayableMixedArgs.html
-//! [`AnyDebuggableMixedArgs`]: trait.AnyDebuggableMixedArgs.html
+//! [`AnyDynArgs`]: trait.AnyDynArgs.html
+//! [`AnyDisplayableArgs`]: trait.AnyDisplayableArgs.html
+//! [`AnyDebuggableArgs`]: trait.AnyDebuggableArgs.html
 //! [`Pologger`]: https://docs.rs/pologger/latest/pologger/struct.Pologger.html
 //! [`log::Log`]: https://docs.rs/log/latest/log/trait.Log.html
 //! [`slog::Drain`]: https://docs.rs/slog/latest/slog/trait.Drain.html

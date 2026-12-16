@@ -17,12 +17,12 @@ TIMETEMP="$CRATE/target/time.txt"
 
 PARAMS=(
   "default:complex,more-args"
-  "log:complex,more-args,log"
-  "slog:complex,more-args,slog"
-  "polog:complex,more-args,polog"
-  "tracing:complex,more-args,tracing"
-  "polog-span:complex,more-args,polog,span"
-  "tracing-span:complex,more-args,tracing,span"
+  "\`log\`:complex,more-args,log"
+  "\`slog\`:complex,more-args,slog"
+  "\`polog\`:complex,more-args,polog"
+  "\`tracing\`:complex,more-args,tracing"
+  "\`polog\` + spans:complex,more-args,polog,span"
+  "\`tracing\` + spans:complex,more-args,tracing,span"
 )
 
 declare -A data

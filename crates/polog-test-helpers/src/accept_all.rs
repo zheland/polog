@@ -3,7 +3,7 @@ use polog::{BaseHandler, ContextArgs, Descriptor, Handler, LogArgs, SpanId};
 /// A no-op [`Handler`] for tests that accepts every event but emits
 /// nothing.
 ///
-/// [`Handler::is_enabled`] always returns `true`, so `polog` macros construct
+/// [`BaseHandler::is_enabled`] always returns `true`, so `polog` macros construct
 /// the argument tuple and pass it through the handler chain, just as they would
 /// for a real backend.
 /// Every other lifecycle method — `log`, `enter_span`, `exit_span`, and the
@@ -25,7 +25,7 @@ use polog::{BaseHandler, ContextArgs, Descriptor, Handler, LogArgs, SpanId};
 /// not part of what is being verified.
 ///
 /// [`Discard`]: polog::Discard
-/// [`is_enabled`]: Handler::is_enabled
+/// [`is_enabled`]: BaseHandler::is_enabled
 #[doc(hidden)]
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default, Debug)]
 pub struct AcceptAll;

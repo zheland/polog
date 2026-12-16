@@ -215,7 +215,7 @@ where
     ///
     /// After this call, `span_id` is no longer associated with an active span.
     ///
-    /// The span was already accepted by [`Handler::is_enabled`] when it was
+    /// The span was already accepted by [`BaseHandler::is_enabled`] when it was
     /// entered, so this method should not re‑check whether the span is enabled.
     fn exit_span(&self, descriptor: &'static Descriptor, span_id: SpanId, context: Context);
 
@@ -223,7 +223,7 @@ where
     ///
     /// This is emitted by [`PollInstrumented`] before calling `Future::poll`.
     ///
-    /// The span was already accepted by [`Handler::is_enabled`] when it was
+    /// The span was already accepted by [`BaseHandler::is_enabled`] when it was
     /// entered, so this method should not re‑check whether the span is enabled.
     ///
     /// [`PollInstrumented`]: crate::PollInstrumented
@@ -232,7 +232,7 @@ where
     /// Records that the future associated with `span_id` returned
     /// [`Poll::Pending`].
     ///
-    /// The span was already accepted by [`Handler::is_enabled`] when it was
+    /// The span was already accepted by [`BaseHandler::is_enabled`] when it was
     /// entered, so this method should not re‑check whether the span is enabled.
     ///
     /// [`Poll::Pending`]: core::task::Poll::Pending
@@ -241,7 +241,7 @@ where
     /// Records that the future associated with `span_id` returned
     /// [`Poll::Ready`].
     ///
-    /// The span was already accepted by [`Handler::is_enabled`] when it was
+    /// The span was already accepted by [`BaseHandler::is_enabled`] when it was
     /// entered, so this method should not re‑check whether the span is enabled.
     ///
     /// [`Poll::Ready`]: core::task::Poll::Ready

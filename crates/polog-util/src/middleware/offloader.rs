@@ -35,7 +35,7 @@ use crate::{
 ///
 /// # Filtering
 ///
-/// [`Handler::try_enable`] on `Offload` always accepts the event.
+/// [`BaseHandler::is_enabled`] on `Offload` always accepts the event.
 /// Compose with a filter *outside* the offload so disabled call sites never pay
 /// for argument construction or a channel round-trip:
 ///
@@ -856,7 +856,7 @@ where
 {
     #[inline]
     fn is_enabled(&self, _descriptor: &'static Descriptor) -> bool {
-        // [`Handler::is_enabled`] on `Offload` always accepts the event.
+        // [`BaseHandler::is_enabled`] on `Offload` always accepts the event.
         //
         // The full `is_enabled` check is still performed inside the worker,
         // before the job is forwarded to the wrapped handler.
@@ -1207,10 +1207,10 @@ where
 
 /// One job in the offloader's channel.
 ///
-/// Every variant that can be filtered by the wrapped handler's `try_enable`
+/// Every variant that can be filtered by the wrapped handler's `is_enabled`
 /// (all of them except `StopJob`, `FlushBlocking`, `FlushOnPanic`, and
 /// `Custom`) is checked on the worker side, not at the call site.
-/// The call site's `try_enable` is a no‑op.
+/// The call site's `is_enabled` is a no‑op.
 enum Event<Context, CustomEvent> {
     Log {
         descriptor: &'static Descriptor,

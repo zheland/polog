@@ -217,7 +217,7 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
     /// Emits an event with the given structured arguments.
     ///
     /// Callers must first call [`Logger::is_enabled`].
-    /// This method does not call [`Handler::is_enabled`] and does not
+    /// This method does not call [`BaseHandler::is_enabled`] and does not
     /// re-check whether the event is enabled.
     #[inline]
     pub fn log<'b, Args>(&self, descriptor: &'static Descriptor, args: &mut Args)
@@ -233,7 +233,7 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
     /// Opens a new span.
     ///
     /// Callers must first call [`Logger::is_enabled`].
-    /// This method does not call [`Handler::is_enabled`] and does not
+    /// This method does not call [`BaseHandler::is_enabled`] and does not
     /// re-check whether the event is enabled.
     #[inline]
     #[must_use = "if unused, the span will be immediately closed"]

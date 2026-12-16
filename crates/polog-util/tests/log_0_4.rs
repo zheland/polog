@@ -24,7 +24,7 @@ fn test_log_global() {
         tracker.take_details(),
         &[
             "max_level_external",
-            "is_enabled_external(None)", // `<ViaLog as Handler>::try_enable`.
+            "is_enabled_external(None)", // `<ViaLog as Handler>::is_enabled`.
             "is_enabled_external(Some(Fmt(Info)))", // `LogBridge::log`.
             "log_external(Some(Fmt(Info)), (key = value), None, ())"
         ]
@@ -34,7 +34,7 @@ fn test_log_global() {
     assert_eq!(
         tracker.take_details(),
         &[
-            "is_enabled_external(None)", // `<ViaLog as Handler>::try_enable`.
+            "is_enabled_external(None)", // `<ViaLog as Handler>::is_enabled`.
             "is_enabled_external(Some(Fmt(Span)))", // `LogBridge::log`.
             "log_external(Some(Fmt(Span)), (foo = bar), None, ())"
         ]

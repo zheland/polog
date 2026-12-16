@@ -30,7 +30,7 @@ use crate::{
 /// - `slog` has no native span concept: [`Handler::enter_span`] logs the span
 ///   descriptor as an ordinary record, and span exit plus all per-poll
 ///   lifecycle events are silently ignored.
-/// - `Drain` has no `is_enabled` hook, so [`Handler::try_enable`] always
+/// - `Drain` has no `is_enabled` hook, so [`Handler::is_enabled`] always
 ///   returns `Some`. Per-drain filtering (for example `LevelFilter`) is applied
 ///   inside `Drain::log`.
 /// - `slog::Level` has no equivalent of `polog`'s `Bug` / `Fatal` levels. Both

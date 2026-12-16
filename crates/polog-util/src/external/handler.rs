@@ -54,11 +54,11 @@ pub trait BaseExternalHandler {
 /// # Enablement
 ///
 /// [`is_enabled_external`] runs first for every event and every span-object,
-/// matching [`Handler::try_enable`]. A `false` return means the event or span
+/// matching [`BaseHandler::is_enabled`]. A `false` return means the event or span
 /// is dropped and the other methods are then not called.
 ///
 /// [`Handler`]: polog::Handler
-/// [`Handler::try_enable`]: polog::Handler::try_enable
+/// [`BaseHandler::is_enabled`]: polog::BaseHandler::is_enabled
 /// [`Handler<Context>`]: polog::Handler
 /// [`polog::Descriptor`]: polog::Descriptor
 /// [`polog::LogArgs`]: polog::LogArgs

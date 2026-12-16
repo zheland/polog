@@ -13,9 +13,9 @@ use polog_test_helpers::tracker::Tracker;
 #[test]
 fn test_either() {
     const BASIC_AND_GEN: &[&str] = &[
-        "try_enable",
+        "is_enabled",
         "log",
-        "try_enable",
+        "is_enabled",
         "generate_span_id",
         "enter_span(nested)",
         "exit_span(nested)",

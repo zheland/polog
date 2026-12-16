@@ -33,7 +33,7 @@ impl<'a, T> LogArgs<'a> for T where T: 'a + ?Sized + DynDisplayableArgs<'a> + Ta
 /// const DESCRIPTOR_REF: &polog::Descriptor =
 ///     polog::log_descriptor_ref!(polog::Level::Debug, "Raw args"; arg1, arg2);
 /// let args = (polog::Arg(123), polog::Arg(234));
-/// polog::log!(logger, descriptor_ref: DESCRIPTOR_REF; :r args);
+/// polog::log!(&logger, descriptor_ref: DESCRIPTOR_REF; :r args);
 /// ```
 ///
 /// This trait is the exact bound the `:r` expansion requires: a type `T`

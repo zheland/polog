@@ -70,10 +70,11 @@
 //! # use log_0_4 as log;
 //! # use slog_2 as slog;
 //! # use tracing_0_1 as tracing;
-//! let (logger, config) =
+//! let (service, config) =
 //!     pologger::OffThreadLoggerBuilder::stderr_text("debug,foo=info,bar=trace")
 //!         .build()
 //!         .expect("failed to build off-thread logger");
+//! let logger = service.erased_logger();
 //!
 //! polog::info!(&logger, "Message 1"); // Printed.
 //! polog::trace!(&logger, "Message 2"); // Filtered out.
@@ -81,9 +82,9 @@
 //! polog::trace!(&logger, target: "bar", "Message 4"); // Printed.
 //!
 //! // Example of bridging events from other logging systems.
-//! logger.register_as_global_log_logger().unwrap();
-//! logger.register_as_global_tracing_subscriber().unwrap();
-//! let slog_logger = logger.to_slog_logger();
+//! service.register_as_global_log_logger().unwrap();
+//! service.register_as_global_tracing_subscriber().unwrap();
+//! let slog_logger = service.to_slog_logger();
 //!
 //! // Example of dynamic filter update.
 //! let filter = polog_util::FilterRules::parse("trace,foo=debug,bar=info")
@@ -139,8 +140,6 @@
 //! use polog_util::bridges::slog_2::SlogBridge;
 //! use polog_util::bridges::tracing_0_1::TracingBridge;
 //!
-//! let span_id_generator = Arc::new(polog::SpanIdGenerator::new());
-//!
 //! let filter = polog_util::FilterRules::parse("info,my_crate=debug")
 //!     .expect("invalid filter")
 //!     .to_owning();
@@ -152,7 +151,6 @@
 //!
 //! let config = Arc::new(RwLock::new(pologger::LoggerConfig::compact()));
 //! let backend = pologger::Pologger::new(
-//!     Arc::clone(&span_id_generator),
 //!     // Use can specify multiple formatters like:
 //!     // (stderr_formatter, file_formatter)
 //!     stderr_formatter,
@@ -161,7 +159,6 @@
 //!
 //! let (handler, service) = polog_util::new_offloader(
 //!     backend,
-//!     Arc::clone(&span_id_generator),
 //!     polog_util::OffloaderCapacity::Bounded(8192),
 //!     polog_util::OffloaderBackpressurePolicy::DROP_NEWEST,
 //!     Some(Duration::from_millis(1)), // Flush_interval.
@@ -172,15 +169,16 @@
 //!
 //! let handler = polog_util::Filter::new(handler, filter);
 //!
-//! let logger = polog_util::Enricher::new(handler, polog_util::SystemTimeEnricherFn);
+//! let handler = polog_util::Enricher::new(handler, polog_util::SystemTimeEnricherFn);
 //!
-//! LogBridge::new(logger.clone())
+//! LogBridge::new(handler.clone())
 //!     .try_install_global()
 //!     .unwrap();
-//! TracingBridge::new(logger.clone())
+//! TracingBridge::new(handler.clone())
 //!     .try_install_global()
 //!     .unwrap();
-//! let slog_logger = SlogBridge::new(logger.clone()).into_slog_logger();
+//! let slog_logger = SlogBridge::new(handler.clone()).into_slog_logger();
+//! let logger = handler.erased_logger();
 //!
 //! polog::info!(&logger, "Hello from pologger"; key = "value");
 //! log::info!("Hello from log");

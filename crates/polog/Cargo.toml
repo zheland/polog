@@ -36,7 +36,7 @@ either-1 = { package = "either", version = "1", default-features = false, option
 [dev-dependencies]
 parking_lot = { version = "0.13.0", default-features = false }
 polog-test-helpers = { workspace = true }
-tokio = { version = "1.54.1", default-features = false, features = [ "macros", "rt", "rt-multi-thread", "sync" ] }
+tokio = { version = "1.54.2", default-features = false, features = [ "macros", "rt", "rt-multi-thread", "sync" ] }
 tracing = { version = "0.1.44", default-features = false }
 
 [[test]]

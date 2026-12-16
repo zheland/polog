@@ -35,7 +35,7 @@ middleware can inject.
 - Delegators to other ecosystems: [`ViaLog`], [`ViaSlog`], [`ViaTracing`].
 - Type-erased foreign-event metadata and arguments:
   [`TypeErasedExternalDescriptor`], [`TypeErasedExternalArgs`].
-- Typed argument access and downcasting via [`MixedArgsExt`].
+- Typed argument access and downcasting via [`ArgsExt`].
 - Conversion functions between `polog::Level`/`LevelFilter` and
   `log`/`slog`/`tracing` types under `conv` module.
 - Context wrappers for middleware‑injected values under `Context`:
@@ -98,7 +98,7 @@ The table compares every chain-shaped item in this crate.
 
 | Item | Kind | Accepts from | Forwards to | Fanin | Fanout | Notes |
 |:--|:--|:--|:--|:--:|:--:|:--|
-| [`Filter<H, F>`] | Middleware | Chain | Wrapped `H` if accepted | if `H` | no | Runs inside `try_enable`. Place near the call site. |
+| [`Filter<H, F>`] | Middleware | Chain | Wrapped `H` if accepted | if `H` | no | Runs inside `is_enabled`. Place near the call site. |
 | [`Enricher<H, F>`] | Middleware | Chain | Wrapped `H`, with one injected context arg | if `H` | no | Placement decides which thread's time/identity is observed. |
 | [`OffloaderHandle`] | Middleware | Chain | Wrapped `H`, on the worker thread | **yes** | no | Makes any `Handler` usable by `polog` macros and a fanin. The target need not be `SharedHandler`. |
 | [`Fanout<Hs, N>`] | Middleware | Chain | Multiple branches | if all `Hs` | **yes** | Shares the args when more than one branch accepts. |
@@ -118,7 +118,7 @@ Filters, enrichers, fanouts, offloaders, and `Either` sit in between.
 
 Order matters along the chain from call site to backend.
 
-1. **`Filter` closest to the call site.** `Filter` runs inside `try_enable`.
+1. **`Filter` closest to the call site.** `Filter` runs inside `is_enabled`.
    Placed before [`OffloaderHandle`], filtered events never reach the
    channel and never pay for argument conversion or dispatch. Placed after
    `OffloaderHandle`, the event has already been sent by the time the filter
@@ -147,7 +147,7 @@ Order matters along the chain from call site to backend.
 | [`MaxLevel`], [`ConstMaxLevel<M>`], [`Target`], [`TargetPrefix`], [`All`], [`Any`], [`Always`], [`Never`], [`Not<F>`] | Composable [`FilterFn`] implementations. |
 | [`Fanout<Hs, N>`], [`Fanout1`]…[`Fanout4`] | Delivers events and spans to up to four handlers, sharing the args. |
 | [`Enricher<H, F>`] | Injects `F::Output` as a context argument before delegating. |
-|[ `EnricherFn`] | Trait for enricher output factories. Implemented for `Fn() -> T` closures. |
+| [`EnricherFn`] | Trait for enricher output factories. Implemented for `Fn() -> T` closures. |
 | [`SystemTimeEnricher<H>`], [`MonotonicEnricher<H>`] | Built‑in `Enricher` aliases over [`SystemTimeEnricherFn`] and `MonotonicEnricherFn`. |
 | [`Either<H1, H2>`] | Runtime selection between two handlers. |
 | [`OffloaderHandle<Context, CustomEvent>`] | The [`Handler`] and [`SharedHandler`] frontend of the offload middleware. |
@@ -328,9 +328,9 @@ The `log_static` method of [`Handler`] receives `Args: StaticLogArgs`,
 which carries the `'static` bound needed for typed downcasting:
 
 ```rust
-use polog_util::MixedArgsExt;
+use polog_util::ArgsExt;
 
-fn convert(args: impl 'static + polog::DisplayableMixedArgs<'static>) {
+fn convert(args: impl 'static + polog::DisplayableArgs<'static>) {
     for i in 0..args.num_args() {
         if let Some(name) = args.try_nth_arg_as::<&'static str>(i) {
             // `name` is the borrowed `&'static str`, not its formatted form.
@@ -480,7 +480,7 @@ additional terms or conditions.
 [`TypeErasedArcContextArgs`]: https://docs.rs/polog-util/latest/polog_util/type.TypeErasedArcContextArgs.html
 [`TypeErasedExternalDescriptor`]: https://docs.rs/polog-util/latest/polog_util/struct.TypeErasedExternalDescriptor.html
 [`TypeErasedExternalArgs`]: https://docs.rs/polog-util/latest/polog_util/struct.TypeErasedExternalArgs.html
-[`MixedArgsExt`]: https://docs.rs/polog-util/latest/polog_util/trait.MixedArgsExt.html
+[`ArgsExt`]: https://docs.rs/polog-util/latest/polog_util/trait.ArgsExt.html
 [`FilterRules`]: https://docs.rs/polog-util/latest/polog_util/struct.FilterRules.html
 [`FilterRules::parse`]: https://docs.rs/polog-util/latest/polog_util/struct.FilterRules.html#method.parse
 [`MaxLevel`]: https://docs.rs/polog-util/latest/polog_util/filters/struct.MaxLevel.html
@@ -519,9 +519,9 @@ additional terms or conditions.
 [`ExternalArgValue<'_>`]: https://docs.rs/polog-util/latest/polog_util/enum.ExternalArgValue.html
 [`ViaLog<L>`]: https://docs.rs/polog-util/latest/polog_util/delegators/log_0_4/struct.ViaLog.html
 [`ViaSlog<D>`]: https://docs.rs/polog-util/latest/polog_util/delegators/slog_2/struct.ViaSlog.html
-[`AnyDynMixedArgs`]: https://docs.rs/polog-util/latest/polog_util/trait.AnyDynMixedArgs.html
-[`AnyDisplayableMixedArgs`]: https://docs.rs/polog-util/latest/polog_util/trait.AnyDisplayableMixedArgs.html
-[`AnyDebuggableMixedArgs`]: https://docs.rs/polog-util/latest/polog_util/trait.AnyDebuggableMixedArgs.html
+[`AnyDynArgs`]: https://docs.rs/polog-util/latest/polog_util/trait.AnyDynArgs.html
+[`AnyDisplayableArgs`]: https://docs.rs/polog-util/latest/polog_util/trait.AnyDisplayableArgs.html
+[`AnyDebuggableArgs`]: https://docs.rs/polog-util/latest/polog_util/trait.AnyDebuggableArgs.html
 [`Pologger`]: https://docs.rs/pologger/latest/pologger/struct.Pologger.html
 [`log::Log`]: https://docs.rs/log/latest/log/trait.Log.html
 [`slog::Drain`]: https://docs.rs/slog/latest/slog/trait.Drain.html

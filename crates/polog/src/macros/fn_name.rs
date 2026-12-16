@@ -10,7 +10,7 @@
 /// fn func() {
 ///     assert_eq!(
 ///         polog::build_fn_name(::core::module_path!(), &|arg: !| match arg {}),
-/// #       "main::_doctest_main_crates_polog_src_macros_fn_name_rs_8_0::func", /*
+/// #       "main::func", /*
 ///         "func",
 /// #       */
 ///     );

@@ -95,7 +95,7 @@
 //! # use core::ops::Range;
 //! #
 //! # let rt = tokio::runtime::Runtime::new().unwrap();
-//! # rt.block_on(async move { do_smth(&mut AcceptAll).await });
+//! # rt.block_on(async move { do_smth(&polog::Logger::new(AcceptAll)).await });
 //! #
 //! async fn do_smth(logger: &polog::Logger) {
 //! #     const ARG2_NAME: &str = "arg2";
@@ -516,7 +516,7 @@
 //!
 //! ```rust
 //! # use polog_test_helpers::accept_all::AcceptAll;
-//! # foo_bar_baz(&mut AcceptAll);
+//! # foo_bar_baz(&polog::Logger::new(AcceptAll));
 //! #
 //! fn foo_bar_baz(logger: &polog::Logger) {
 //! #     let request_id = 123;
@@ -761,14 +761,17 @@
 //! returns a future:
 //!
 //! ```rust
+//! # use polog_test_helpers::accept_all::AcceptAll;
 //! use polog::PollInstrument;
 //!
+//! # let logger = polog::Logger::new(AcceptAll);
 //! let span = polog::info_span!(&logger, "Instrumented Async Fn.");
 //! let future = (|logger| async move {
 //!     // ... `logger` has the same `SpanId` as `span`, no new enter/exit.
 //!     some_async_func(&logger).await
 //! })
 //! .poll_instrument(span);
+//! # async fn some_async_func(logger: &polog::Logger) {}
 //! ```
 //!
 //! ## Type erasure
@@ -782,9 +785,9 @@
 //! # use polog_test_helpers::accept_all::AcceptAll;
 //! # let handler = AcceptAll;
 //! # {
-//! let logger = polog::Discard;
+//! let handler = polog::Discard;
 //! # }
-//! let logger: Logger = polog::Logger::new(handler); // Logger (erased)
+//! let logger: polog::Logger = polog::Logger::new(handler); // Logger (erased)
 //! ```
 //!
 //! [`Logger::new_concrete`] preserves the concrete handler type and is useful
@@ -799,8 +802,6 @@
 //! # let rt = tokio::runtime::Runtime::new().unwrap();
 //! # rt.block_on(async move { example(&polog::Logger::new(AcceptAll)).await });
 //! #
-//! use polog::LoggerExt;
-//!
 //! async fn example(logger: &polog::Logger) {
 //!     let logger = polog::trace_span!(logger, "Example fn.");
 //!     polog::info!(&logger, "Some info 1.");
@@ -1008,12 +1009,16 @@
 //!             descriptor.message,
 //!         );
 //!         for arg_no in 0..args.num_args().min(descriptor.param_names.len()) {
-//!             write!(stdout, " {} = ", descriptor.param_names[arg_no]).ok();
-//!             args.dyn_display_fmt_nth(&mut stdout, arg_no);
+//!             write!(
+//!                 &mut stdout,
+//!                 " {} = {}",
+//!                 descriptor.param_names[arg_no],
+//!                 core::fmt::from_fn(|f| args.dyn_display_fmt_nth(f, arg_no).unwrap()),
+//!             );
 //!         }
 //!         writeln!(stdout).ok();
 //!     }
-//! }
+//!
 //!     #[inline]
 //!     fn enter_span(
 //!         &self,
@@ -1053,10 +1058,7 @@
 //! drop(span);
 //! #
 //! # use polog_test_helpers::check_handler;
-//! # check_handler::check_basic_dyn_handler_fns(&mut SameThreadLogger);
-//! # check_handler::check_basic_handler_fns(&mut SameThreadLogger, None);
-//! # check_handler::check_basic_borrowing_handler_fns(&mut SameThreadLogger, None);
-//! # check_handler::check_basic_shared_handler_fns(&mut SameThreadLogger);
+//! # check_handler::check_basic_handler_fns(&mut SameThreadHandler);
 //! ```
 //!
 //! Off‑thread logger:
@@ -1094,7 +1096,7 @@
 //!     ) {
 //!         let slot = args.take_shared_log_args();
 //!         if let Some(shared_args) = slot.0 {
-//!             self.tx.send((descriptor, shared_args, span_id)).ok();
+//!             self.0.send((descriptor, shared_args, span_id)).ok();
 //!         }
 //!     }
 //!
@@ -1148,8 +1150,12 @@
 //!             descriptor.message,
 //!         );
 //!         for arg_no in 0..args.num_args().min(descriptor.param_names.len()) {
-//!             write!(stdout, " {} = ", descriptor.param_names[arg_no]).ok();
-//!             args.dyn_display_fmt_nth(&mut stdout, arg_no);
+//!             write!(
+//!                 &mut stdout,
+//!                 " {} = {}",
+//!                 descriptor.param_names[arg_no],
+//!                 core::fmt::from_fn(|f| args.dyn_display_fmt_nth(f, arg_no).unwrap()),
+//!             );
 //!         }
 //!         writeln!(stdout).ok();
 //!     }
@@ -1158,12 +1164,10 @@
 //! # use polog_test_helpers::check_handler;
 //! # let (sender, recv) = tokio::sync::mpsc::unbounded_channel();
 //! # let logger = OffThreadLogger(sender);
-//! # check_handler::check_basic_dyn_handler_fns(&logger);
-//! # check_handler::check_basic_handler_fns(&logger, None);
-//! # check_handler::check_basic_shared_handler_fns(&logger);
+//! # check_handler::check_basic_handler_fns(&logger);
 //! # drop(logger);
 //! # let rt = tokio::runtime::Runtime::new().unwrap();
-//! # rt.block_on(async move { async_logger_handler(recv).await });
+//! # rt.block_on(async move { off_thread_worker(recv).await });
 //! ```
 //!
 //! ## Foreign facades
@@ -1360,11 +1364,11 @@
 //!
 //! ```rust
 //! # use polog_test_helpers::accept_all::AcceptAll;
-//! # do_smth(&mut AcceptAll, 123, "abc");
+//! # do_smth(&polog::Logger::new(AcceptAll), 123, "abc");
 //! # let rt = tokio::runtime::Runtime::new().unwrap();
-//! # rt.block_on(async move { do_smth_async(&mut AcceptAll, 123, "abc").await });
+//! # rt.block_on(async move { do_smth_async(&polog::Logger::new(AcceptAll), 123, "abc").await });
 //! #
-//! fn do_smth<L>(logger: &polog::Logger, foo: u32, bar: &str) {
+//! fn do_smth(logger: &polog::Logger, foo: u32, bar: &str) {
 //!     let logger = polog::debug_span!(logger; @fn, foo, :t bar);
 //!     // `@fn` expands to `polog::uninstantiated_fn_name!()` which produces the
 //!     // name of the current function.
@@ -1372,7 +1376,7 @@
 //!     // message.
 //! }
 //!
-//! async fn do_smth_async<L>(logger: &polog::Logger, foo: u32, bar: &str) {
+//! async fn do_smth_async(logger: &polog::Logger, foo: u32, bar: &str) {
 //!     let logger = polog::debug_span!(logger; @fn, foo, :t bar);
 //!     // ...
 //! }
@@ -1800,97 +1804,97 @@
 //! [`pologger`]: https://docs.rs/pologger/latest/pologger/
 //! [`polog-util`]: https://docs.rs/polog-util/latest/polog_util/
 //! [`Debug`]: https://doc.rust-lang.org/stable/core/fmt/trait.Debug.html
-//! [`Logger`]: https://docs.rs/polog/latest/polog/struct.Logger.html
-//! [`Logger::new`]: https://docs.rs/polog/latest/polog/struct.Logger.html#method.new
-//! [`Logger::new_concrete`]: https://docs.rs/polog/latest/polog/struct.Logger.html#method.new_concrete
-//! [`Logger::into_erased`]: https://docs.rs/polog/latest/polog/struct.Logger.html#method.into_erased
-//! [`Logger::detached`]: https://docs.rs/polog/latest/polog/struct.Logger.html#method.detached
-//! [`Logger::detached_root`]: https://docs.rs/polog/latest/polog/struct.Logger.html#method.detached_root
-//! [`Handler`]: https://docs.rs/polog/latest/polog/trait.Handler.html
-//! [`Args`]: https://docs.rs/polog/latest/polog/trait.Args.html
-//! [`DynArgs<T>`]: https://docs.rs/polog/latest/polog/trait.DynArgs.html
-//! [`LogArgs`]: https://docs.rs/polog/latest/polog/trait.LogArgs.html
-//! [`DynDisplayableArgs`]: https://docs.rs/polog/latest/polog/trait.DynDisplayableArgs.html
-//! [`TakeSharedLogArgs`]: https://docs.rs/polog/latest/polog/trait.TakeSharedLogArgs.html
-//! [`LogArgsSlot`]: https://docs.rs/polog/latest/polog/struct.LogArgsSlot.html
-//! [`SharedLogArgsSlot`]: https://docs.rs/polog/latest/polog/struct.SharedLogArgsSlot.html
-//! [`SharedLogArgs`]: https://docs.rs/polog/latest/polog/type.SharedLogArgs.html
-//! [`ContextArgs`]: https://docs.rs/polog/latest/polog/trait.ContextArgs.html
-//! [`IntoSendable`]: https://docs.rs/polog/latest/polog/trait.IntoSendable.html
-//! [`PollInstrument`]: https://docs.rs/polog/latest/polog/trait.PollInstrument.html
-//! [`PollInstrument::poll_instrument`]: https://docs.rs/polog/latest/polog/trait.PollInstrument.html#method.poll_instrument
-//! [`Discard`]: https://docs.rs/polog/latest/polog/struct.Discard.html
-//! [`Descriptor`]: https://docs.rs/polog/latest/polog/struct.Descriptor.html
-//! [`SpanId`]: https://docs.rs/polog/latest/polog/struct.SpanId.html
-//! [`SpanIdGenerator`]: https://docs.rs/polog/latest/polog/struct.SpanIdGenerator.html
-//! [`PollInstrumented`]: https://docs.rs/polog/latest/polog/struct.PollInstrumented.html
-//! [`Level`]: https://docs.rs/polog/latest/polog/enum.Level.html
-//! [`SpanLevel`]: https://docs.rs/polog/latest/polog/enum.SpanLevel.html
-//! [`Level::Trace`]: https://docs.rs/polog/latest/polog/enum.Level.html#variant.Trace
-//! [`Level::Debug`]: https://docs.rs/polog/latest/polog/enum.Level.html#variant.Debug
-//! [`Level::Info`]: https://docs.rs/polog/latest/polog/enum.Level.html#variant.Info
-//! [`Level::Warn`]: https://docs.rs/polog/latest/polog/enum.Level.html#variant.Warn
-//! [`Level::Error`]: https://docs.rs/polog/latest/polog/enum.Level.html#variant.Error
-//! [`Level::Bug`]: https://docs.rs/polog/latest/polog/enum.Level.html#variant.Bug
-//! [`Level::Fatal`]: https://docs.rs/polog/latest/polog/enum.Level.html#variant.Fatal
-//! [`LevelFilter`]: https://docs.rs/polog/latest/polog/enum.LevelFilter.html
-//! [`log!`]: https://docs.rs/polog/latest/polog/macro.log.html
-//! [`trace!`]: https://docs.rs/polog/latest/polog/macro.trace.html
-//! [`debug!`]: https://docs.rs/polog/latest/polog/macro.debug.html
-//! [`info!`]: https://docs.rs/polog/latest/polog/macro.info.html
-//! [`warn!`]: https://docs.rs/polog/latest/polog/macro.warn.html
-//! [`error!`]: https://docs.rs/polog/latest/polog/macro.error.html
-//! [`bug!`]: https://docs.rs/polog/latest/polog/macro.bug.html
-//! [`fatal!`]: https://docs.rs/polog/latest/polog/macro.fatal.html
-//! [`span!`]: https://docs.rs/polog/latest/polog/macro.span.html
-//! [`trace_span!`]: https://docs.rs/polog/latest/polog/macro.trace_span.html
-//! [`debug_span!`]: https://docs.rs/polog/latest/polog/macro.debug_span.html
-//! [`info_span!`]: https://docs.rs/polog/latest/polog/macro.info_span.html
-//! [`warn_span!`]: https://docs.rs/polog/latest/polog/macro.warn_span.html
-//! [`error_span!`]: https://docs.rs/polog/latest/polog/macro.error_span.html
-//! [`some_or_log!`]: https://docs.rs/polog/latest/polog/macro.some_or_log.html
-//! [`some_or_trace!`]: https://docs.rs/polog/latest/polog/macro.some_or_trace.html
-//! [`some_or_debug!`]: https://docs.rs/polog/latest/polog/macro.some_or_debug.html
-//! [`some_or_info!`]: https://docs.rs/polog/latest/polog/macro.some_or_info.html
-//! [`some_or_warn!`]: https://docs.rs/polog/latest/polog/macro.some_or_warn.html
-//! [`some_or_error!`]: https://docs.rs/polog/latest/polog/macro.some_or_error.html
-//! [`none_or_log!`]: https://docs.rs/polog/latest/polog/macro.none_or_log.html
-//! [`none_or_trace!`]: https://docs.rs/polog/latest/polog/macro.none_or_trace.html
-//! [`none_or_debug!`]: https://docs.rs/polog/latest/polog/macro.none_or_debug.html
-//! [`none_or_info!`]: https://docs.rs/polog/latest/polog/macro.none_or_info.html
-//! [`none_or_warn!`]: https://docs.rs/polog/latest/polog/macro.none_or_warn.html
-//! [`none_or_error!`]: https://docs.rs/polog/latest/polog/macro.none_or_error.html
-//! [`ok_or_log!`]: https://docs.rs/polog/latest/polog/macro.ok_or_log.html
-//! [`ok_or_trace!`]: https://docs.rs/polog/latest/polog/macro.ok_or_trace.html
-//! [`ok_or_debug!`]: https://docs.rs/polog/latest/polog/macro.ok_or_debug.html
-//! [`ok_or_info!`]: https://docs.rs/polog/latest/polog/macro.ok_or_info.html
-//! [`ok_or_warn!`]: https://docs.rs/polog/latest/polog/macro.ok_or_warn.html
-//! [`ok_or_error!`]: https://docs.rs/polog/latest/polog/macro.ok_or_error.html
-//! [`err_or_log!`]: https://docs.rs/polog/latest/polog/macro.err_or_log.html
-//! [`err_or_trace!`]: https://docs.rs/polog/latest/polog/macro.err_or_trace.html
-//! [`err_or_debug!`]: https://docs.rs/polog/latest/polog/macro.err_or_debug.html
-//! [`err_or_info!`]: https://docs.rs/polog/latest/polog/macro.err_or_info.html
-//! [`err_or_warn!`]: https://docs.rs/polog/latest/polog/macro.err_or_warn.html
-//! [`err_or_error!`]: https://docs.rs/polog/latest/polog/macro.err_or_error.html
-//! [`bug_assert!`]: https://docs.rs/polog/latest/polog/macro.bug_assert.html
-//! [`bug_assert_eq!`]: https://docs.rs/polog/latest/polog/macro.bug_assert_eq.html
-//! [`bug_assert_ne!`]: https://docs.rs/polog/latest/polog/macro.bug_assert_ne.html
-//! [`fatal_assert!`]: https://docs.rs/polog/latest/polog/macro.fatal_assert.html
-//! [`fatal_assert_eq!`]: https://docs.rs/polog/latest/polog/macro.fatal_assert_eq.html
-//! [`fatal_assert_ne!`]: https://docs.rs/polog/latest/polog/macro.fatal_assert_ne.html
-//! [`unwrap_some_or_fatal!`]: https://docs.rs/polog/latest/polog/macro.unwrap_some_or_fatal.html
-//! [`unwrap_none_or_fatal!`]: https://docs.rs/polog/latest/polog/macro.unwrap_none_or_fatal.html
-//! [`unwrap_ok_or_fatal!`]: https://docs.rs/polog/latest/polog/macro.unwrap_ok_or_fatal.html
-//! [`unwrap_err_or_fatal!`]: https://docs.rs/polog/latest/polog/macro.unwrap_err_or_fatal.html
-//! [`log_descriptor!`]: https://docs.rs/polog/latest/polog/macro.log_descriptor.html
-//! [`span_descriptor!`]: https://docs.rs/polog/latest/polog/macro.span_descriptor.html
-//! [`log_descriptor_ref!`]: https://docs.rs/polog/latest/polog/macro.log_descriptor_ref.html
-//! [`span_descriptor_ref!`]: https://docs.rs/polog/latest/polog/macro.span_descriptor_ref.html
-//! [`parse_keys!`]: https://docs.rs/polog/latest/polog/macro.parse_keys.html
-//! [`parse_values!`]: https://docs.rs/polog/latest/polog/macro.parse_values.html
-//! [`locate_and_parse_values!`]: https://docs.rs/polog/latest/polog/macro.locate_and_parse_values.html
-//! [`uninstantiated_fn_name!`]: https://docs.rs/polog/latest/polog/macro.uninstantiated_fn_name.html
-//! [`instantiated_fn_name!`]: https://docs.rs/polog/latest/polog/macro.instantiated_fn_name.html
+//! [`Logger`]: struct.Logger.html
+//! [`Logger::new`]: struct.Logger.html#method.new
+//! [`Logger::new_concrete`]: struct.Logger.html#method.new_concrete
+//! [`Logger::into_erased`]: struct.Logger.html#method.into_erased
+//! [`Logger::detached`]: struct.Logger.html#method.detached
+//! [`Logger::detached_root`]: struct.Logger.html#method.detached_root
+//! [`Handler`]: trait.Handler.html
+//! [`Args`]: trait.Args.html
+//! [`DynArgs<T>`]: trait.DynArgs.html
+//! [`LogArgs`]: trait.LogArgs.html
+//! [`DynDisplayableArgs`]: trait.DynDisplayableArgs.html
+//! [`TakeSharedLogArgs`]: trait.TakeSharedLogArgs.html
+//! [`LogArgsSlot`]: struct.LogArgsSlot.html
+//! [`SharedLogArgsSlot`]: struct.SharedLogArgsSlot.html
+//! [`SharedLogArgs`]: type.SharedLogArgs.html
+//! [`ContextArgs`]: trait.ContextArgs.html
+//! [`IntoSendable`]: trait.IntoSendable.html
+//! [`PollInstrument`]: trait.PollInstrument.html
+//! [`PollInstrument::poll_instrument`]: trait.PollInstrument.html#method.poll_instrument
+//! [`Discard`]: struct.Discard.html
+//! [`Descriptor`]: struct.Descriptor.html
+//! [`SpanId`]: struct.SpanId.html
+//! [`SpanIdGenerator`]: struct.SpanIdGenerator.html
+//! [`PollInstrumented`]: struct.PollInstrumented.html
+//! [`Level`]: enum.Level.html
+//! [`SpanLevel`]: enum.SpanLevel.html
+//! [`Level::Trace`]: enum.Level.html#variant.Trace
+//! [`Level::Debug`]: enum.Level.html#variant.Debug
+//! [`Level::Info`]: enum.Level.html#variant.Info
+//! [`Level::Warn`]: enum.Level.html#variant.Warn
+//! [`Level::Error`]: enum.Level.html#variant.Error
+//! [`Level::Bug`]: enum.Level.html#variant.Bug
+//! [`Level::Fatal`]: enum.Level.html#variant.Fatal
+//! [`LevelFilter`]: enum.LevelFilter.html
+//! [`log!`]: macro.log.html
+//! [`trace!`]: macro.trace.html
+//! [`debug!`]: macro.debug.html
+//! [`info!`]: macro.info.html
+//! [`warn!`]: macro.warn.html
+//! [`error!`]: macro.error.html
+//! [`bug!`]: macro.bug.html
+//! [`fatal!`]: macro.fatal.html
+//! [`span!`]: macro.span.html
+//! [`trace_span!`]: macro.trace_span.html
+//! [`debug_span!`]: macro.debug_span.html
+//! [`info_span!`]: macro.info_span.html
+//! [`warn_span!`]: macro.warn_span.html
+//! [`error_span!`]: macro.error_span.html
+//! [`some_or_log!`]: macro.some_or_log.html
+//! [`some_or_trace!`]: macro.some_or_trace.html
+//! [`some_or_debug!`]: macro.some_or_debug.html
+//! [`some_or_info!`]: macro.some_or_info.html
+//! [`some_or_warn!`]: macro.some_or_warn.html
+//! [`some_or_error!`]: macro.some_or_error.html
+//! [`none_or_log!`]: macro.none_or_log.html
+//! [`none_or_trace!`]: macro.none_or_trace.html
+//! [`none_or_debug!`]: macro.none_or_debug.html
+//! [`none_or_info!`]: macro.none_or_info.html
+//! [`none_or_warn!`]: macro.none_or_warn.html
+//! [`none_or_error!`]: macro.none_or_error.html
+//! [`ok_or_log!`]: macro.ok_or_log.html
+//! [`ok_or_trace!`]: macro.ok_or_trace.html
+//! [`ok_or_debug!`]: macro.ok_or_debug.html
+//! [`ok_or_info!`]: macro.ok_or_info.html
+//! [`ok_or_warn!`]: macro.ok_or_warn.html
+//! [`ok_or_error!`]: macro.ok_or_error.html
+//! [`err_or_log!`]: macro.err_or_log.html
+//! [`err_or_trace!`]: macro.err_or_trace.html
+//! [`err_or_debug!`]: macro.err_or_debug.html
+//! [`err_or_info!`]: macro.err_or_info.html
+//! [`err_or_warn!`]: macro.err_or_warn.html
+//! [`err_or_error!`]: macro.err_or_error.html
+//! [`bug_assert!`]: macro.bug_assert.html
+//! [`bug_assert_eq!`]: macro.bug_assert_eq.html
+//! [`bug_assert_ne!`]: macro.bug_assert_ne.html
+//! [`fatal_assert!`]: macro.fatal_assert.html
+//! [`fatal_assert_eq!`]: macro.fatal_assert_eq.html
+//! [`fatal_assert_ne!`]: macro.fatal_assert_ne.html
+//! [`unwrap_some_or_fatal!`]: macro.unwrap_some_or_fatal.html
+//! [`unwrap_none_or_fatal!`]: macro.unwrap_none_or_fatal.html
+//! [`unwrap_ok_or_fatal!`]: macro.unwrap_ok_or_fatal.html
+//! [`unwrap_err_or_fatal!`]: macro.unwrap_err_or_fatal.html
+//! [`log_descriptor!`]: macro.log_descriptor.html
+//! [`span_descriptor!`]: macro.span_descriptor.html
+//! [`log_descriptor_ref!`]: macro.log_descriptor_ref.html
+//! [`span_descriptor_ref!`]: macro.span_descriptor_ref.html
+//! [`parse_keys!`]: macro.parse_keys.html
+//! [`parse_values!`]: macro.parse_values.html
+//! [`locate_and_parse_values!`]: macro.locate_and_parse_values.html
+//! [`uninstantiated_fn_name!`]: macro.uninstantiated_fn_name.html
+//! [`instantiated_fn_name!`]: macro.instantiated_fn_name.html
 //! [`MaxLevel`]: https://docs.rs/polog-util/latest/polog_util/struct.MaxLevel.html
 //! [`ConstMaxLevel<MAX_LEVEL>`]: https://docs.rs/polog-util/latest/polog_util/struct.ConstMaxLevel.html
 //! [`FilterRules`]: https://docs.rs/polog-util/latest/polog_util/struct.FilterRules.html

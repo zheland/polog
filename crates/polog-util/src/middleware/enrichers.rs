@@ -4,7 +4,6 @@ use crate::{Enricher, EnricherFn, context};
 
 /// An [`Enricher`] that appends [`SystemTime::now()`] to the context.
 ///
-/// The captured time is the moment `try_enable` runs on the handler chain.
 /// Placed before an offloader, it reflects the caller's time.
 /// Placed after an offloader, it reflects the worker's time.
 ///
@@ -31,8 +30,6 @@ impl EnricherFn for SystemTimeEnricherFn {
 /// An [`Enricher`] that appends [`MonotonicTime`] measured since the
 /// factory's reference instant.
 ///
-/// The value is a [`Duration`] from the reference instant to the moment
-/// `try_enable` runs.
 /// It is monotone with respect to the factory, but not comparable with values
 /// produced by a different [`MonotonicEnricherFn`].
 ///

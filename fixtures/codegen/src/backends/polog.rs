@@ -8,21 +8,12 @@ use core::fmt::Write as _;
 use core::hint::black_box;
 #[cfg(all(feature = "write-stderr", feature = "write"))]
 use std::io::Write as _;
-use std::sync::Arc;
 #[cfg(feature = "write")]
 use std::time::SystemTime;
 
-#[cfg(feature = "write")]
-use polog::DisplayableMixedArgs;
-use polog::{
-    BaseHandler, ContextArgs, Descriptor, DynHandler, Handler, LevelFilter, LogArgs, SharedHandler,
-    SpanId, SpanIdGenerator, SpanKind,
-};
+use polog::{BaseHandler, ContextArgs, Descriptor, Handler, LevelFilter, LogArgs, SpanId};
 #[cfg(feature = "send")]
-use polog_util::TypeErasedArcLogArgs;
-
-#[cfg(feature = "send")]
-use polog_util::TypeErasedArgs;
+use polog::{SharedLogArgs, SharedLogArgsSlot};
 
 thread_local! {
     #[cfg(feature = "write")]
@@ -35,7 +26,6 @@ thread_local! {
 #[derive(Clone, Debug)]
 pub struct PologLogger {
     max_level: LevelFilter,
-    span_id_generator: Arc<SpanIdGenerator>,
 }
 
 #[cfg(feature = "send")]
@@ -44,12 +34,12 @@ enum Event {
     None,
     Log {
         descriptor: &'static Descriptor,
-        args: TypeErasedArcLogArgs,
+        args: SharedLogArgs,
         span_id: Option<SpanId>,
     },
     EnterSpan {
         descriptor: &'static Descriptor,
-        args: TypeErasedArcLogArgs,
+        args: SharedLogArgs,
         parent_span_id: Option<SpanId>,
         span_id: SpanId,
     },
@@ -62,19 +52,17 @@ enum Event {
 impl PologLogger {
     #[inline]
     #[must_use]
-    pub fn new(max_level: LevelFilter) -> Self {
-        Self {
-            max_level,
-            span_id_generator: Arc::new(SpanIdGenerator::new()),
-        }
+    pub const fn new(max_level: LevelFilter) -> Self {
+        Self { max_level }
     }
 
     #[cfg(feature = "write")]
     #[inline]
-    fn log_write<'a, Args>(descriptor: &'static Descriptor, args: &Args, span_id: Option<SpanId>)
-    where
-        Args: DisplayableMixedArgs<'a>,
-    {
+    fn log_write(
+        descriptor: &'static Descriptor,
+        args: &(dyn '_ + LogArgs<'_>),
+        span_id: Option<SpanId>,
+    ) {
         BUF.with_borrow_mut(|buf| {
             buf.clear();
             fmt_descriptor(buf, descriptor, "LOG");
@@ -93,14 +81,12 @@ impl PologLogger {
 
     #[cfg(feature = "write")]
     #[inline]
-    fn enter_span_write<'a, Args>(
+    fn enter_span_write(
         descriptor: &'static Descriptor,
-        args: &Args,
+        args: &(dyn '_ + LogArgs<'_>),
         parent_span_id: Option<SpanId>,
         span_id: SpanId,
-    ) where
-        Args: DisplayableMixedArgs<'a>,
-    {
+    ) {
         BUF.with_borrow_mut(|buf| {
             fmt_descriptor(buf, descriptor, "ENTER");
             fmt_args(buf, descriptor, args);
@@ -136,29 +122,79 @@ impl PologLogger {
 
 impl BaseHandler for PologLogger {
     #[inline]
-    fn generate_span_id(&self) -> SpanId {
-        self.span_id_generator.generate()
+    fn is_enabled(&self, descriptor: &'static Descriptor) -> bool {
+        descriptor.level <= self.max_level
     }
 
     #[inline]
-    fn flush_blocking(&mut self) {}
+    fn flush_blocking(&self) {}
 
     #[inline]
-    fn flush_on_panic(&mut self) {}
+    fn flush_on_panic(&self) {}
 }
 
-impl<Context> DynHandler<Context> for PologLogger
+impl<Context> Handler<Context> for PologLogger
 where
     Context: ContextArgs,
 {
     #[inline]
-    fn exit_span(
-        &mut self,
+    fn log(
+        &self,
         descriptor: &'static Descriptor,
-        span_id: SpanId,
-        _span_kind: SpanKind,
+        args: &mut (dyn '_ + LogArgs<'_>),
+        span_id: Option<SpanId>,
         _context: Context,
     ) {
+        #[cfg(feature = "write")]
+        Self::log_write(descriptor, &*args, span_id);
+
+        #[cfg(feature = "send")]
+        if let SharedLogArgsSlot(Some(args)) = args.take_shared_log_args() {
+            EVENT.with_borrow_mut(|event| {
+                *event = Event::Log {
+                    descriptor,
+                    args,
+                    span_id,
+                };
+                let _ = black_box(event);
+            });
+        }
+
+        #[cfg(not(any(feature = "write", feature = "send")))]
+        drop((descriptor, args, span_id));
+    }
+
+    #[inline]
+    fn enter_span(
+        &self,
+        descriptor: &'static Descriptor,
+        args: &mut (dyn '_ + LogArgs<'_>),
+        parent_span_id: Option<SpanId>,
+        span_id: SpanId,
+        _context: Context,
+    ) {
+        #[cfg(feature = "write")]
+        Self::enter_span_write(descriptor, &*args, parent_span_id, span_id);
+
+        #[cfg(feature = "send")]
+        if let SharedLogArgsSlot(Some(args)) = args.take_shared_log_args() {
+            EVENT.with_borrow_mut(|event| {
+                *event = Event::EnterSpan {
+                    descriptor,
+                    args,
+                    parent_span_id,
+                    span_id,
+                };
+                let _ = black_box(event);
+            });
+        }
+
+        #[cfg(not(any(feature = "write", feature = "send")))]
+        drop((descriptor, args, parent_span_id, span_id));
+    }
+
+    #[inline]
+    fn exit_span(&self, descriptor: &'static Descriptor, span_id: SpanId, _context: Context) {
         #[cfg(feature = "write")]
         Self::exit_span_write(descriptor, span_id);
 
@@ -177,7 +213,7 @@ where
 
     #[inline]
     fn enter_poll_span(
-        &mut self,
+        &self,
         _descriptor: &'static Descriptor,
         _span_id: SpanId,
         _context: Context,
@@ -186,7 +222,7 @@ where
 
     #[inline]
     fn pending_poll_span(
-        &mut self,
+        &self,
         _descriptor: &'static Descriptor,
         _span_id: SpanId,
         _context: Context,
@@ -195,143 +231,13 @@ where
 
     #[inline]
     fn ready_poll_span(
-        &mut self,
+        &self,
         _descriptor: &'static Descriptor,
         _span_id: SpanId,
         _context: Context,
     ) {
     }
 }
-
-impl<Context> Handler<Context> for PologLogger
-where
-    Context: ContextArgs,
-{
-    type EnrichedContext = Context;
-
-    #[inline]
-    fn try_enable(
-        &self,
-        descriptor: &'static Descriptor,
-        context: Context,
-    ) -> Option<Self::EnrichedContext> {
-        (descriptor.level <= self.max_level).then_some(context)
-    }
-
-    #[inline]
-    fn log<'a, Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        span_id: Option<SpanId>,
-        _context: Context,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        #[cfg(feature = "write")]
-        Self::log_write(descriptor, &args, span_id);
-
-        #[cfg(feature = "send")]
-        EVENT.with_borrow_mut(|event| {
-            *event = Event::Log {
-                descriptor,
-                args: TypeErasedArgs::new(Arc::new(args.into_sendable())),
-                span_id,
-            };
-            let _ = black_box(event);
-        });
-
-        #[cfg(not(any(feature = "write", feature = "send")))]
-        drop((descriptor, args, span_id));
-    }
-
-    #[inline]
-    fn enter_span<'a, Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        _span_kind: SpanKind,
-        _context: Context,
-    ) where
-        Args: LogArgs<'a>,
-    {
-        #[cfg(feature = "write")]
-        Self::enter_span_write(descriptor, &args, parent_span_id, span_id);
-
-        #[cfg(feature = "send")]
-        EVENT.with_borrow_mut(|event| {
-            *event = Event::EnterSpan {
-                descriptor,
-                args: TypeErasedArgs::new(Arc::new(args.into_sendable())),
-                parent_span_id,
-                span_id,
-            };
-            let _ = black_box(event);
-        });
-
-        #[cfg(not(any(feature = "write", feature = "send")))]
-        drop((descriptor, args, parent_span_id, span_id));
-    }
-
-    fn log_static<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        span_id: Option<SpanId>,
-        _context: Self::EnrichedContext,
-    ) where
-        Args: polog::StaticLogArgs,
-    {
-        #[cfg(feature = "write")]
-        Self::log_write(descriptor, &args, span_id);
-
-        #[cfg(feature = "send")]
-        EVENT.with_borrow_mut(|event| {
-            *event = Event::Log {
-                descriptor,
-                args: TypeErasedArgs::new(Arc::new(args)),
-                span_id,
-            };
-            let _ = black_box(event);
-        });
-
-        #[cfg(not(any(feature = "write", feature = "send")))]
-        drop((descriptor, args, span_id));
-    }
-
-    fn enter_span_static<Args>(
-        &mut self,
-        descriptor: &'static Descriptor,
-        args: Args,
-        parent_span_id: Option<SpanId>,
-        span_id: SpanId,
-        _span_kind: SpanKind,
-        _context: Self::EnrichedContext,
-    ) where
-        Args: polog::StaticLogArgs,
-    {
-        #[cfg(feature = "write")]
-        Self::enter_span_write(descriptor, &args, parent_span_id, span_id);
-
-        #[cfg(feature = "send")]
-        EVENT.with_borrow_mut(|event| {
-            *event = Event::EnterSpan {
-                descriptor,
-                args: TypeErasedArgs::new(Arc::new(args)),
-                parent_span_id,
-                span_id,
-            };
-            let _ = black_box(event);
-        });
-
-        #[cfg(not(any(feature = "write", feature = "send")))]
-        drop((descriptor, args, parent_span_id, span_id));
-    }
-}
-
-impl<Context> SharedHandler<Context> for PologLogger where Context: ContextArgs {}
 
 #[cfg(feature = "write")]
 #[inline]
@@ -349,17 +255,15 @@ pub fn fmt_descriptor(writer: &mut String, descriptor: &Descriptor, kind: &str) 
 
 #[cfg(feature = "write")]
 #[inline]
-pub fn fmt_args<'a, Args>(writer: &mut String, descriptor: &Descriptor, args: &Args)
-where
-    Args: DisplayableMixedArgs<'a>,
-{
+pub fn fmt_args(writer: &mut String, descriptor: &Descriptor, args: &(dyn '_ + LogArgs<'_>)) {
     let num_args = args.num_args().min(descriptor.param_names.len());
+    #[expect(clippy::needless_range_loop, reason = "cleaner code")]
     for i in 0..num_args {
         write!(
             writer,
             " {}={}",
             descriptor.param_names[i],
-            fmt::from_fn(|f| args.display_fmt_nth(f, i).unwrap())
+            fmt::from_fn(|f| args.dyn_display_fmt_nth(f, i).unwrap())
         )
         .unwrap();
     }

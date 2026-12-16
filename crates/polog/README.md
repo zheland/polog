@@ -262,9 +262,8 @@ Primary traits:
 - [`PollInstrument`]: An extension trait for wrapping a future factory with
   poll instrumentation.
 - [`IntoSendable`]: A trait to convert a value into sendable static form.
-- [`LogArgs<'a>`]: A trait for heterogeneous tuples used for log
-  arguments. Subtrait of `DynDisplayableArgs<'a>` and
-  `TakeSharedLogArgs<'a>`.
+- [`LogArgs<'a>`]: A trait for heterogeneous tuples used for log arguments.
+  Subtrait of `DynDisplayableArgs<'a>` and `TakeSharedLogArgs<'a>`.
 - [`TakeSharedLogArgs<'a>`]: Conversion of an args slot into a
   `SharedLogArgsSlot`. Sealed.
 - [`ContextArgs`]: A trait for heterogeneous tuples that is used for log
@@ -281,15 +280,15 @@ Primary traits:
 
 Primary structs:
 - [`Logger`]: The frontend for emitting events and managing spans. Generic
-  over `H: ?Sized + Handler<()>` with an erased default
-  (`dyn 'static + Send + Sync + Handler<()>`).
+  over `H: ?Sized + Handler<()>` with an erased default (`dyn 'static + Send
+  + Sync + Handler<()>`).
 - [`Descriptor`]: Metadata describing a span or event.
 - [`PollInstrumented`]: A future wrapper that emits per‑poll events on a
   `Logger`.
 - [`LogArgsSlot`]: An `Option`-like slot holding a heterogeneous argument
   tuple (local, unconverted).
-- [`SharedLogArgsSlot`]: An `Option`-like slot holding arguments
-  already converted to a `'static + Send + Sync` form.
+- [`SharedLogArgsSlot`]: An `Option`-like slot holding arguments already
+  converted to a `'static + Send + Sync` form.
 - [`SpanId`]: The unique span identifier managed by the logger handler.
 - [`SpanIdGenerator`]: A thread‑safe generator of [`SpanId`] values.
 - [`Discard`]: A no‑op [`Handler`] implementation that discards every event.
@@ -425,9 +424,9 @@ releases.
 
 - `:f(fmt_string, ..args)` formats the argument using a Rust formatting
   string. `:f` cannot be combined with send or format modifiers.
-- `:r (..args)` passes multiple log arguments as a single `Args` tuple.
-  `:r` cannot be combined with send or format modifiers and can be used only
-  with a separately specified descriptor.
+- `:r(..args)` passes multiple log arguments as a single `Args` tuple. `:r`
+  cannot be combined with send or format modifiers and can be used only with
+  a separately specified descriptor.
 
 Examples:
 
@@ -651,7 +650,8 @@ A `Logger` can be erased from `Logger<ConcreteH>` to the default
 [`Logger::new`] constructs an already‑erased logger in one step.
 
 ```rust
-let logger = polog::Logger::new(my_handler);   // Logger (erased)
+let handler = polog::Discard;
+let logger: polog::Logger = polog::Logger::new(handler); // Logger (erased)
 ```
 
 [`Logger::new_concrete`] preserves the concrete handler type and is useful
@@ -791,14 +791,14 @@ A log event's arguments pass through three forms:
 | Converted inner | `Arc<dyn 'static + Send + Sync + DynDisplayableArgs<'static>>` | Payload of the slot |
 
 Two properties matter for correct composition:
-- `TakeSharedLogArgs::take_shared_log_args()` consumes the
-  tuple on an `LogArgsSlot`. Calling it again leaves the slot empty. Middleware
-  that dispatches the same event to more than one branch converts once and
-  clones the resulting slot (a single `Arc` refcount bump) per branch.
+- `TakeSharedLogArgs::take_shared_log_args()` consumes the tuple on an
+  `LogArgsSlot`. Calling it again leaves the slot empty. Middleware that
+  dispatches the same event to more than one branch converts once and clones
+  the resulting slot (a single `Arc` refcount bump) per branch.
 - The `Arc<dyn 'static + Send + Sync + DynDisplayableArgs<'static>>` payload
   is what lets a converted tuple reach an off‑thread worker without
-  re‑conversion. Taking from a `SharedLogArgsSlot` is a no‑op aside
-  from moving the `Arc` out.
+  re‑conversion. Taking from a `SharedLogArgsSlot` is a no‑op aside from
+  moving the `Arc` out.
 
 ### Context args
 
@@ -866,12 +866,16 @@ where
             descriptor.message,
         );
         for arg_no in 0..args.num_args().min(descriptor.param_names.len()) {
-            write!(stdout, " {} = ", descriptor.param_names[arg_no]).ok();
-            args.dyn_display_fmt_nth(&mut stdout, arg_no);
+            write!(
+                &mut stdout,
+                " {} = {}",
+                descriptor.param_names[arg_no],
+                core::fmt::from_fn(|f| args.dyn_display_fmt_nth(f, arg_no).unwrap()),
+            );
         }
         writeln!(stdout).ok();
     }
-}
+
     #[inline]
     fn enter_span(
         &self,
@@ -919,11 +923,7 @@ use polog::{BaseHandler, Descriptor, Handler, SharedLogArgs, SpanId};
 
 #[derive(Clone, Debug)]
 pub struct OffThreadLogger(
-    tokio::sync::mpsc::UnboundedSender<(
-        &'static Descriptor,
-        SharedLogArgs,
-        Option<SpanId>,
-    )>,
+    tokio::sync::mpsc::UnboundedSender<(&'static Descriptor, SharedLogArgs, Option<SpanId>)>,
 );
 
 impl polog::BaseHandler for OffThreadLogger {
@@ -950,7 +950,7 @@ where
     ) {
         let slot = args.take_shared_log_args();
         if let Some(shared_args) = slot.0 {
-            self.tx.send((descriptor, shared_args, span_id)).ok();
+            self.0.send((descriptor, shared_args, span_id)).ok();
         }
     }
 
@@ -986,7 +986,6 @@ where
     }
 }
 
-
 async fn off_thread_worker(
     mut events: tokio::sync::mpsc::UnboundedReceiver<(
         &'static Descriptor,
@@ -1005,8 +1004,12 @@ async fn off_thread_worker(
             descriptor.message,
         );
         for arg_no in 0..args.num_args().min(descriptor.param_names.len()) {
-            write!(stdout, " {} = ", descriptor.param_names[arg_no]).ok();
-            args.dyn_display_fmt_nth(&mut stdout, arg_no);
+            write!(
+                &mut stdout,
+                " {} = {}",
+                descriptor.param_names[arg_no],
+                core::fmt::from_fn(|f| args.dyn_display_fmt_nth(f, arg_no).unwrap()),
+            );
         }
         writeln!(stdout).ok();
     }
@@ -1161,7 +1164,7 @@ That gives:
 - Filter composition is explicit: any handler can decide enablement, and
   there is no process‑wide filter to configure.
 
-While convenient, the global logger encourages a poor practice of using 
+While convenient, the global logger encourages a poor practice of using
 global logger in every single non‑binary crate.
 
 Global loggers are a form of singleton.
@@ -1193,7 +1196,7 @@ it must make have no correct automatic answer:
 The recommended workaround is a single explicit span at the top of the body:
 
 ```rust
-fn do_smth<L>(logger: &polog::Logger, foo: u32, bar: &str) {
+fn do_smth(logger: &polog::Logger, foo: u32, bar: &str) {
     let logger = polog::debug_span!(logger; @fn, foo, :t bar);
     // `@fn` expands to `polog::uninstantiated_fn_name!()` which produces the
     // name of the current function.
@@ -1201,7 +1204,7 @@ fn do_smth<L>(logger: &polog::Logger, foo: u32, bar: &str) {
     // message.
 }
 
-async fn do_smth_async<L>(logger: &polog::Logger, foo: u32, bar: &str) {
+async fn do_smth_async(logger: &polog::Logger, foo: u32, bar: &str) {
     let logger = polog::debug_span!(logger; @fn, foo, :t bar);
     // ...
 }
@@ -1334,11 +1337,11 @@ Yes. `polog` is runtime‑agnostic:
 
 - The `Logger` parameter is ordinary `&mut L where L: polog::Logger`; no
   logging or span signature mentions a runtime type.
-- `Logger::detached` and `Logger::detached_root` produces a logger that
-  can be sent into `tokio::spawn`, `async_std::task::spawn`, `smol::spawn`,
-  or a hand‑rolled future. It is `Send` when the handler is `Send`.
-- `PollInstrumented` wraps any `F: Future` and polls it without assuming
-  any reactor or timer.
+- `Logger::detached` and `Logger::detached_root` produces a logger that can
+  be sent into `tokio::spawn`, `async_std::task::spawn`, `smol::spawn`, or a
+  hand‑rolled future. It is `Send` when the handler is `Send`.
+- `PollInstrumented` wraps any `F: Future` and polls it without assuming any
+  reactor or timer.
 - The `OffloaderService` worker runs on a `std::thread`, not on a runtime
   thread pool. It does not need a runtime at all.
 - The `offloader-support-tokio` feature only gates

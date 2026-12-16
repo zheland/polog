@@ -63,7 +63,7 @@ use crate::{
 ///
 /// # Filtering
 ///
-/// [`Handler::try_enable`] calls [`log::Log::enabled`] with a
+/// [`Handler::is_enabled`] calls [`log::Log::enabled`] with a
 /// [`log::Metadata`] built from the descriptor;
 /// [`BaseExternalHandler::is_enabled_external`] does the same for external
 /// events.

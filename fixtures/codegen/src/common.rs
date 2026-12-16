@@ -1,4 +1,4 @@
-pub struct Span<'a> {
+pub struct Span {
     #[cfg(all(feature = "span", feature = "tracing"))]
     pub _tracing: ::tracing::span::EnteredSpan,
 
@@ -6,10 +6,7 @@ pub struct Span<'a> {
     pub slog: ::slog::Logger,
 
     #[cfg(feature = "polog")]
-    pub polog: ::polog::BorrowingSpan<'a, crate::backends::polog::PologLogger>,
-
-    #[cfg(not(feature = "polog"))]
-    pub _lt: ::core::marker::PhantomData<&'a ()>,
+    pub polog: ::polog::Logger,
 }
 
 pub struct DetachedLogger {
@@ -17,7 +14,7 @@ pub struct DetachedLogger {
     pub slog: ::slog::Logger,
 
     #[cfg(feature = "polog")]
-    pub polog: ::polog::DetachedLogger<crate::backends::polog::PologLogger>,
+    pub polog: ::polog::Logger,
 }
 
 impl DetachedLogger {
@@ -47,7 +44,9 @@ impl DetachedLogger {
 
         #[cfg(feature = "polog")]
         {
-            let logger = crate::backends::polog::PologLogger::new(polog::LevelFilter::Info);
+            let logger = ::polog::Logger::new(crate::backends::polog::PologLogger::new(
+                polog::LevelFilter::Info,
+            ));
             polog = polog::Logger::detached(&logger);
         };
 
@@ -73,7 +72,7 @@ macro_rules! log {
         ::slog::info!( &$span.slog, $msg $(; $( stringify!($value) => $value),*)? );
 
         #[cfg(feature = "polog")]
-        ::polog::info!( &mut $span.polog, $msg $(; $($value),*)? );
+        ::polog::info!( &$span.polog, $msg $(; $($value),*)? );
     };
 }
 
@@ -91,9 +90,9 @@ macro_rules! nested_span {
         let slog = $span.slog.clone();
 
         #[cfg(all(feature = "span", feature = "polog"))]
-        let polog = ::polog::info_span!( &mut $span.polog, $msg $(; $($value),*)? );
+        let polog = ::polog::info_span!( &$span.polog, $msg $(; $($value),*)? );
         #[cfg(all(not(feature = "span"), feature = "polog"))]
-        let polog = ::polog::Logger::transparent_borrowing_span(&mut $span.polog);
+        let polog = ::polog::Logger::detached(&$span.polog);
 
         $crate::common::Span {
             #[cfg(all(feature = "span", feature = "tracing"))]
@@ -102,8 +101,6 @@ macro_rules! nested_span {
             slog,
             #[cfg(feature = "polog")]
             polog,
-            #[cfg(not(feature = "polog"))]
-            _lt: core::marker::PhantomData,
         }
     }};
 }

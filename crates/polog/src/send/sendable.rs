@@ -36,7 +36,7 @@ use crate::{Arg, UnsafeSendablePtr, ViaAltDebug, ViaAltDisplay, ViaDebug, ViaDis
 /// # use polog_test_helpers::accept_all::AcceptAll;
 /// use std::fmt::Display;
 ///
-/// use polog::{IntoSendable, TemporaryIntoSendable, ToSendable, TemporaryToSendable};
+/// use polog::{Logger, IntoSendable, TemporaryIntoSendable, ToSendable, TemporaryToSendable};
 ///
 /// # log_smth(
 /// #     &Logger::new(AcceptAll),
@@ -124,7 +124,7 @@ pub trait IntoSendable {
 /// # use polog_test_helpers::accept_all::AcceptAll;
 /// use std::fmt::Display;
 ///
-/// use polog::{IntoSendable, TemporaryIntoSendable, ToSendable, TemporaryToSendable};
+/// use polog::{Logger, IntoSendable, TemporaryIntoSendable, ToSendable, TemporaryToSendable};
 ///
 /// # log_smth(
 /// #     &Logger::new(AcceptAll),
@@ -210,7 +210,7 @@ pub trait TemporaryIntoSendable {
 /// # use polog_test_helpers::accept_all::AcceptAll;
 /// use std::fmt::Display;
 ///
-/// use polog::{IntoSendable, TemporaryIntoSendable, ToSendable, TemporaryToSendable};
+/// use polog::{Logger, IntoSendable, TemporaryIntoSendable, ToSendable, TemporaryToSendable};
 ///
 /// # log_smth(
 /// #     &Logger::new(AcceptAll),
@@ -301,7 +301,7 @@ pub trait ToSendable<'a> {
 /// # use polog_test_helpers::accept_all::AcceptAll;
 /// use std::fmt::Display;
 ///
-/// use polog::{IntoSendable, TemporaryIntoSendable, ToSendable, TemporaryToSendable};
+/// use polog::{Logger, IntoSendable, TemporaryIntoSendable, ToSendable, TemporaryToSendable};
 ///
 /// # log_smth(
 /// #     &Logger::new(AcceptAll),
