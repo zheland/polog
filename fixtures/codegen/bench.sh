@@ -70,9 +70,9 @@ for profile in "release" "dev"; do
             brsd="${data[build:release:send:default]:-0.01}"
 
             printf "\n"
-            printf "| Facade            | Dev Format | Dev Send   | Rel Format | Rel Send   |\n"
-            printf "|:-----------------:|:----------:|:----------:|:----------:|:----------:|\n"
-            printf "| Baseline          | %7.1fs   | %7.1fs   | %7.1fs   | %7.1fs   |\n" \
+            printf "| Facade            | Dev Format | Dev Send   | Release Format | Release Send   |\n"
+            printf "|:-----------------:|:----------:|:----------:|:--------------:|:--------------:|\n"
+            printf "| Baseline          | %7.1fs   | %7.1fs   |     %7.1fs   |     %7.1fs   |\n" \
                 "$bdfd" "$ndsd" "$brfd" "$brsd"
 
             for params2 in "${PARAMS[@]}"; do
@@ -83,7 +83,7 @@ for profile in "release" "dev"; do
                     brfc="${data[build:release:write:$name2]:-0.01}"
                     brsc="${data[build:release:send:$name2]:-0.01}"
 
-                    printf "| %-17s | %+7.0f%%   | %+7.0f%%   | %+7.0f%%   | %+7.0f%%   |\n" \
+                    printf "| %-17s | %+7.0f%%   | %+7.0f%%   |      %+7.0f%%   |     %+7.0f%%   |\n" \
                         "$name2" \
                         $( echo "scale=2; 100 * ( $bdfc / $bdfd - 1 )" | bc) \
                         $( echo "scale=2; 100 * ( $ndsc / $ndsd - 1 )" | bc) \
@@ -98,9 +98,9 @@ for profile in "release" "dev"; do
             brsd="${data[run:release:send:default]:-0.01}"
 
             printf "\n"
-            printf "| Facade            | Dev Format | Dev Send   | Rel Format | Rel Send   |\n"
-            printf "|:-----------------:|:----------:|:----------:|:----------:|:----------:|\n"
-            printf "| Baseline          | %7.1fs   | %7.1fs   | %7.1fs   | %7.1fs   |\n" \
+            printf "| Facade            | Dev Format | Dev Send   | Release Format | Release Send   |\n"
+            printf "|:-----------------:|:----------:|:----------:|:--------------:|:--------------:|\n"
+            printf "| Baseline          | %7.1fs   | %7.1fs   |     %7.1fs   |     %7.1fs   |\n" \
                 "$bdfd" "$ndsd" "$brfd" "$brsd"
 
             for params2 in "${PARAMS[@]}"; do
@@ -111,7 +111,7 @@ for profile in "release" "dev"; do
                     brfc="${data[run:release:write:$name2]:-0}"
                     brsc="${data[run:release:send:$name2]:-0}"
 
-                    printf "| %-17s | %7.1f×   | %7.1f×   | %7.1f×   | %7.1f×   |\n" \
+                    printf "| %-17s | %7.1f×   | %7.1f×   |     %7.1f×   |     %7.1f×   |\n" \
                         "$name2" \
                         $( echo "scale=2; $bdfc / $bdfd" | bc) \
                         $( echo "scale=2; $ndsc / $ndsd" | bc) \

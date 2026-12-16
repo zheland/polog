@@ -1631,8 +1631,6 @@
 //!
 //! ## How does `polog` perform compared to `log`, `tracing`, and `slog`?
 //!
-//! **TODO: BENCHMARKS ARE OUTDATED**
-//!
 //! The `fixtures/codegen` benchmark builds and runs the same recursive workload
 //! under each facade, in three modes: no logging, format-to-buffer (no I/O),
 //! and send-only (simulating an off-thread backend by making the event `Send`
@@ -1668,7 +1666,17 @@
 //! Primitives stay as typed variants.
 //! This avoids formatting every value separately, but it is not one flat
 //! buffer.
-//! `polog` instead uses `IntoSendable` and type-erased args.
+//!
+//! `polog` uses `IntoSendable` and type-erased argument views.
+//! After the redesign, ordinary call sites also use the type-erased `Logger` by
+//! default — `Logger<dyn 'static + Send + Sync + Handler<()>>` — rather than
+//! monomorphizing over each handler type.
+//! Call-site expansion is therefore a fixed shape: build the static
+//! [`Descriptor`], check [`Logger::is_enabled`], and pass a `&mut dyn LogArgs`
+//! to the handler.
+//! Formatting and argument access are dynamically dispatched, but the
+//! send-only path still avoids per-value visitor work that foreign facades must
+//! do unconditionally.
 //!
 //! All run-time numbers are ratios against the same-workload-with-no-logging
 //! baseline in the same profile.
@@ -1678,62 +1686,65 @@
 //!
 //! | Facade            | Dev Format | Dev Send   | Release Format | Release Send   |
 //! |:-----------------:|:----------:|:----------:|:--------------:|:--------------:|
-//! | baseline          |     4.3s   |     4.4s   |       9.2s     |       9.2s     |
-//! | `log`             |     +20%   |     +19%   |        +9%     |        +8%     |
-//! | `slog`            |     +38%   |     +34%   |       +12%     |       +12%     |
-//! | `polog`           |     +31%   |     +30%   |       +23%     |       +24%     |
-//! | `tracing`         |     +76%   |     +75%   |       +28%     |       +28%     |
-//! | `polog` + spans   |     +44%   |     +42%   |       +28%     |       +30%     |
-//! | `tracing` + spans |    +106%   |    +104%   |       +40%     |       +40%     |
+//! | Baseline          |     4.4s   |     4.3s   |         8.9s   |         8.9s   |
+//! | `log`             |     +21%   |     +21%   |         +10%   |         +11%   |
+//! | `slog`            |     +35%   |     +36%   |         +13%   |         +12%   |
+//! | `polog`           |     +35%   |     +37%   |         +15%   |         +17%   |
+//! | `tracing`         |     +75%   |     +75%   |         +30%   |         +31%   |
+//! | `polog` + spans   |     +51%   |     +49%   |         +24%   |         +24%   |
+//! | `tracing` + spans |    +103%   |    +103%   |         +41%   |         +41%   |
 //!
-//! In dev, `polog` adds roughly 40% of the compile-time overhead that
-//! `tracing` adds (+31% vs +76%), and approximately the same as `slog`
-//! (+38%).
-//! With spans the ratio is the same (+44% vs +106%).
+//! In dev, `polog` is roughly tied with `slog` (+35% vs +35%) and adds about
+//! half the compile-time overhead of `tracing` (+35% vs +75%).
+//! With spans the comparison is similar: `polog` + spans adds +51%, while
+//! `tracing` + spans adds +103%.
 //!
-//! In release all four are much closer: `polog` adds +23% vs `tracing`'s +28%
-//! for events and +28% vs +40% with spans — a few percentage points apart, so
-//! the two are close to tied within noise.
-//! `log` remains the cheapest throughout.
-//! `slog` is cheaper than `polog` in release but not in dev.
+//! In release, the same ordering holds.
+//! `polog` adds +15% to +17% for events, closer to `slog` than to the old
+//! monomorphized design, and well below `tracing`'s +30% to +31%.
+//! With spans, `polog` adds +24% versus `tracing`'s +41%.
 //!
-//! The dev/release split comes from `tracing`'s macro expansion.
-//! Its event and span macros emit a callsite registration, an interest-cache
-//! check, and a `Dispatch` call at every call site.
-//! Those expand to substantial code that release builds inline away but dev
-//! builds do not.
-//! `polog`'s macros are simpler — a static descriptor, a `is_enabled` check, a
-//! monomorphized handler call — so its dev and release compile times are closer
-//! to each other (+31% vs +23%) than `tracing`'s (+76% vs +28%).
+//! The main reason for the gap with `tracing` is macro expansion.
+//! `tracing`'s event and span macros emit callsite registration, interest-cache
+//! checks, and a `Dispatch` call at every call site.
+//! `polog`'s macros are simpler — a static `Descriptor`, an `is_enabled` check,
+//! and a type-erased handler call.
+//! The previous monomorphization over `Logger<H>` is gone, so compile-time cost
+//! now trends toward the same class as `log` and `slog`.
 //!
 //! **Run time** (relative to no logging in the same profile, lower is better):
 //!
 //! | Facade            | Dev Format | Dev Send   | Release Format | Release Send   |
 //! |:-----------------:|:----------:|:----------:|:--------------:|:--------------:|
-//! | Baseline          |   104.1s   |   103.6s   |       4.1s     |       4.2s     |
-//! | `log`             |     2.1×   |     2.2×   |       5.8×     |       6.6×     |
-//! | `slog`            |     1.9×   |     1.8×   |       6.1×     |       5.3×     |
-//! | `polog`           |     2.0×   |   **1.2×** |       5.9×     |     **1.4×**   |
-//! | `tracing`         |     2.1×   |     2.0×   |       6.2×     |       5.2×     |
-//! | `polog` + spans   |     2.5×   |   **1.2×** |       8.2×     |     **1.6×**   |
-//! | `tracing` + spans |     3.1×   |     2.7×   |      11.2×     |       9.2×     |
-//!
+//! | Baseline          |   106.4s   |   106.9s   |         4.3s   |         4.2s   |
+//! | `log`             |     2.1×   |     2.3×   |         5.9×   |         6.6×   |
+//! | `slog`            |     2.0×   |     1.9×   |         6.3×   |         5.2×   |
+//! | `polog`           |     2.2×   |   **1.2×** |         6.3×   |       **1.6×** |
+//! | `tracing`         |     2.2×   |     2.1×   |         6.2×   |         5.1×   |
+//! | `polog` + spans   |     2.7×   |   **1.4×** |         8.7×   |       **1.9×** |
+//! | `tracing` + spans |     3.2×   |     2.8×   |        11.7×   |         9.2×   |
 //!
 //! **In format mode, all four facades are within ~10% of each other in both
-//! profiles** (1.9×–2.1× in dev, 5.8×–6.2× in release).
-//! Every one walks the arguments and produces text, and with the mixed payloads
-//! the argument walk dominates whatever per-facade overhead remains.
-//! Facade choice makes no meaningful difference here.
+//! profiles** (2.0×–2.2× in dev, 5.9×–6.3× in release).
+//! Every facade walks the arguments and produces text.
+//! With the mixed payloads, that argument walk and the final formatting
+//! dominate whatever per-facade dispatch overhead remains, so facade choice
+//! makes no meaningful difference here.
 //!
-//! **In send-only mode, `polog` costs roughly half of the next-cheapest facade
-//! in dev and roughly a quarter in release** — 1.2× of baseline vs 1.8×–2.2×
-//! in dev, and 1.4× vs 5.2×–6.6× in release.
-//! The gap is wider in release because the richer argument mix makes the
-//! foreign facades' unconditional visit-and-copy work more expensive, while
-//! `polog`'s conversion is identity for `'static + Send` arguments and a single
-//! owned conversion (`:t` clone or `:s` format) for locals.
-//! Spans follow the same pattern: `polog` + spans is ~2× faster than
-//! `tracing` + spans in dev (1.2× vs 2.7×) and ~5–6× in release (1.6× vs 9.2×).
+//! **In send-only mode, `polog` costs substantially less than the visitor-based
+//! facades** — 1.2× of baseline in dev and 1.6× in release, while `log`,
+//! `slog`, and `tracing` range from 1.9× to 6.6× depending on profile and
+//! facade.
+//! The gap is wider in release because the foreign facades copy or format every
+//! argument on the producer thread, while `polog`'s `IntoSendable` conversion
+//! is identity for `'static + Send` arguments and a single owned conversion for
+//! locals.
+//!
+//! Spans follow the same pattern.
+//! `polog` + spans send-only is 1.4× in dev and 1.9× in release, while
+//! `tracing` + spans is 2.8× in dev and 9.2× in release.
+//! That makes `polog` + spans about twice as fast in dev and about five times
+//! as fast in release for the send-only workload.
 //!
 //! **Where the fixture still favors `polog`.**
 //! The mix is realistic rather than adversarial: most arguments are
@@ -1747,14 +1758,15 @@
 //! because `polog`'s conversion is at worst the same work those facades do
 //! unconditionally, but not as far below as the mixed-payload numbers show.
 //! The same caveat applies to compile time: the fixture has a bounded number of
-//! distinct call sites and argument-type combinations. A real application with
-//! hundreds of distinct combinations will see a larger release build.
+//! distinct call sites and argument-type combinations.
+//! A real application with hundreds of distinct combinations will see a larger
+//! release build, though the per-call-site cost is now fixed rather than
+//! amplified by handler-type monomorphization.
 //!
 //! The benchmark source is in `fixtures/codegen` and the bench script
 //! generating the tables is `fixtures/codegen/bench.sh`.
 //! The numbers above are from a single run on a development machine.
 //! You can reproduce them locally before drawing conclusions.
-//!
 //!
 //! # Documentation
 //!
