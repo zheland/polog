@@ -6,8 +6,8 @@ use crate::{BaseExternalHandler, ExternalArgs, ExternalDescriptor, ExternalHandl
 ///
 /// An event or span is only propagated to the wrapped [`Handler`] when the
 /// filter accepts it.
-/// Because the filter runs inside [`BaseHandler::is_enabled`], filtered-out events
-/// do not cause the argument tuple to be constructed by the caller, and
+/// Because the filter runs inside [`BaseHandler::is_enabled`], filtered-out
+/// events do not cause the argument tuple to be constructed by the caller, and
 /// per-event context is not built by the wrapped handler.
 ///
 /// # Usage
@@ -398,7 +398,7 @@ mod tests {
         let handler = Filter::new(tracker.clone(), Always);
         let logger = Logger::new(handler);
         polog::info!(&logger, "Message");
-        assert_eq!(tracker.take_events(), ["try_enable", "log"]);
+        assert_eq!(tracker.take_events(), ["is_enabled", "log"]);
 
         let handler = Filter::new(tracker.clone(), Never);
         let logger = Logger::new(handler);
@@ -417,7 +417,7 @@ mod tests {
         assert_eq!(tracker.take_events(), [""; 0]);
 
         polog::info!(&logger, "Message");
-        assert_eq!(tracker.take_events(), ["try_enable", "log"]);
+        assert_eq!(tracker.take_events(), ["is_enabled", "log"]);
 
         polog::debug!(&logger, "Message");
         assert_eq!(tracker.take_events(), [""; 0]);

@@ -219,6 +219,8 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
     /// Callers must first call [`Logger::is_enabled`].
     /// This method does not call [`BaseHandler::is_enabled`] and does not
     /// re-check whether the event is enabled.
+    ///
+    /// [`BaseHandler::is_enabled`]: crate::BaseHandler::is_enabled
     #[inline]
     pub fn log<'b, Args>(&self, descriptor: &'static Descriptor, args: &mut Args)
     where
@@ -235,6 +237,8 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
     /// Callers must first call [`Logger::is_enabled`].
     /// This method does not call [`BaseHandler::is_enabled`] and does not
     /// re-check whether the event is enabled.
+    ///
+    /// [`BaseHandler::is_enabled`]: crate::BaseHandler::is_enabled
     #[inline]
     #[must_use = "if unused, the span will be immediately closed"]
     pub fn span<'b, Args>(&self, descriptor: &'static Descriptor, args: &mut Args) -> Self
@@ -360,6 +364,8 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
     /// [`BaseHandler::panic`], and by user code from any cooperative failure
     /// context: a panic hook, an `atexit` callback, or a dedicated thread to
     /// which a signal has been routed for handling outside the signal handler.
+    ///
+    /// [`BaseHandler::panic`]: crate::BaseHandler::panic
     #[inline]
     pub fn flush_on_panic(&self) {
         #[cfg(feature = "alloc")]
@@ -374,6 +380,9 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
     /// # Panics
     ///
     /// Always panics.
+    ///
+    /// [`BaseHandler::flush_on_panic`]: crate::BaseHandler::flush_on_panic
+    /// [`BaseHandler::panic`]: crate::BaseHandler::panic
     #[inline]
     #[track_caller]
     pub fn flush_and_panic(&self, descriptor: &'static Descriptor) -> ! {
@@ -403,6 +412,9 @@ impl<H: ?Sized + 'static + Send + Sync + Handler<()>> Logger<H> {
     /// - `descriptor.level == Level::Fatal`.
     /// - `descriptor.level == Level::Bug &&
     ///   logger.should_panic_on_bug(descriptor)`.
+    ///
+    /// [`BaseHandler::should_panic_on_bug`]: crate::BaseHandler::should_panic_on_bug
+    /// [`BaseHandler::flush_on_panic`]: crate::BaseHandler::flush_on_panic
     #[inline]
     #[track_caller]
     pub fn panic_if_critical(&self, descriptor: &'static Descriptor) {

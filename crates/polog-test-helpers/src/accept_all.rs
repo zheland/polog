@@ -3,9 +3,9 @@ use polog::{BaseHandler, ContextArgs, Descriptor, Handler, LogArgs, SpanId};
 /// A no-op [`Handler`] for tests that accepts every event but emits
 /// nothing.
 ///
-/// [`BaseHandler::is_enabled`] always returns `true`, so `polog` macros construct
-/// the argument tuple and pass it through the handler chain, just as they would
-/// for a real backend.
+/// [`BaseHandler::is_enabled`] always returns `true`, so `polog` macros
+/// construct the argument tuple and pass it through the handler chain, just as
+/// they would for a real backend.
 /// Every other lifecycle method — `log`, `enter_span`, `exit_span`, and the
 /// poll callbacks — is a no-op, so nothing is ever emitted or recorded.
 ///

@@ -48,22 +48,19 @@ fn test_offloader_forward() {
     logger.flush_blocking();
     assert_eq!(
         tracker.take_events(),
-        &["try_enable", "log_static", "flush_blocking"]
+        &["is_enabled", "log", "flush_blocking"]
     );
 
     let span = polog::info_span!(&logger, "Span");
     span.handler().flush_blocking();
     assert_eq!(
         tracker.take_events(),
-        &["try_enable", "enter_span_static(nested)", "flush_blocking"]
+        &["is_enabled", "enter_span", "flush_blocking"]
     );
 
     drop(span);
     logger.flush_blocking();
-    assert_eq!(
-        tracker.take_events(),
-        ["exit_span(nested)", "flush_blocking"]
-    );
+    assert_eq!(tracker.take_events(), ["exit_span", "flush_blocking"]);
 
     logger.flush_blocking();
     logger.flush_on_panic();
@@ -97,12 +94,7 @@ fn test_offloader_disabled_span() {
     logger.flush_blocking();
     assert_eq!(
         tracker.take_events(),
-        [
-            "try_enable",
-            "enter_span_static(nested)",
-            "exit_span(nested)",
-            "flush_blocking"
-        ]
+        ["is_enabled", "enter_span", "exit_span", "flush_blocking"]
     );
 
     handler.stop();
@@ -132,16 +124,16 @@ fn test_offloader_low_level() {
     assert_eq!(
         tracker.take_events(),
         [
-            "try_enable",
-            "log_static",
-            "try_enable",
-            "log_static",
-            "try_enable",
-            "enter_span_static(nested)",
-            "exit_span(nested)",
-            "try_enable",
-            "enter_span_static(nested)",
-            "exit_span(nested)",
+            "is_enabled",
+            "log",
+            "is_enabled",
+            "log",
+            "is_enabled",
+            "enter_span",
+            "exit_span",
+            "is_enabled",
+            "enter_span",
+            "exit_span",
             "flush_blocking",
         ]
     );
@@ -158,13 +150,13 @@ fn test_offloader_low_level() {
     assert_eq!(
         tracker.take_events(),
         [
-            "try_enable",
-            "enter_span_static(nested)",
+            "is_enabled",
+            "enter_span",
             "enter_poll_span",
             "pending_poll_span",
             "enter_poll_span",
             "ready_poll_span",
-            "exit_span(nested)",
+            "exit_span",
             "flush_blocking",
             "flush_on_panic",
         ],
@@ -243,7 +235,7 @@ fn test_offloader_flush_timeout() {
     let deadline = Instant::now() + Duration::from_secs(1);
     loop {
         events.append(&mut tracker.take_events());
-        if ["try_enable", "log_static", "flush_blocking"]
+        if ["is_enabled", "log", "flush_blocking"]
             .into_iter()
             .all(|event| events.contains(&event))
         {
@@ -304,8 +296,8 @@ fn test_offloader_custom_event() {
     assert_eq!(
         tracker.take_details(),
         &[
-            "try_enable(\"Message\", ())",
-            "log_static(\"Message\", (), None, ())"
+            "is_enabled(\"Message\", ())",
+            "log(\"Message\", (), None, ())"
         ]
     );
 
@@ -346,12 +338,12 @@ fn test_offloader_backpressure() {
         assert_eq!(
             tracker.take_details(),
             &[
-                "try_enable(\"Log events dropped in offloader\", ())",
+                "is_enabled(\"Log events dropped in offloader\", ())",
                 "log(\"Log events dropped in offloader\", (), None, ())",
-                "try_enable(\"Event 1\", ())",
-                "log_static(\"Event 1\", (), None, ())",
-                "try_enable(\"Event 2\", ())",
-                "log_static(\"Event 2\", (), None, ())",
+                "is_enabled(\"Event 1\", ())",
+                "log(\"Event 1\", (), None, ())",
+                "is_enabled(\"Event 2\", ())",
+                "log(\"Event 2\", (), None, ())",
             ]
         );
 
@@ -377,12 +369,12 @@ fn test_offloader_backpressure() {
         assert_eq!(
             tracker.take_details(),
             &[
-                "try_enable(\"Log events dropped in offloader\", ())",
+                "is_enabled(\"Log events dropped in offloader\", ())",
                 "log(\"Log events dropped in offloader\", (), None, ())",
-                "try_enable(\"Event 3\", ())",
-                "log_static(\"Event 3\", (), None, ())",
-                "try_enable(\"Event 4\", ())",
-                "log_static(\"Event 4\", (), None, ())",
+                "is_enabled(\"Event 3\", ())",
+                "log(\"Event 3\", (), None, ())",
+                "is_enabled(\"Event 4\", ())",
+                "log(\"Event 4\", (), None, ())",
             ]
         );
 
@@ -408,14 +400,14 @@ fn test_offloader_handoff_channel() {
     logger.flush_blocking();
     assert_eq!(
         tracker.take_events(),
-        &["try_enable", "log_static", "flush_blocking"]
+        &["is_enabled", "log", "flush_blocking"]
     );
 
     polog::info!(&logger, "Message");
     logger.flush_blocking();
     assert_eq!(
         tracker.take_events(),
-        &["try_enable", "log_static", "flush_blocking"]
+        &["is_enabled", "log", "flush_blocking"]
     );
 
     drop(logger);

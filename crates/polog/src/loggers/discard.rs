@@ -2,8 +2,8 @@ use crate::{BaseHandler, ContextArgs, Descriptor, Handler, LogArgs, SpanId};
 
 /// A no-op [`Handler`] that discards every event and span.
 ///
-/// [`BaseHandler::is_enabled`] always returns `false`, so the logging macros skip
-/// argument construction entirely: a call site that logs through `Discard`
+/// [`BaseHandler::is_enabled`] always returns `false`, so the logging macros
+/// skip argument construction entirely: a call site that logs through `Discard`
 /// costs only the [`is_enabled`] call itself.
 /// Every other lifecycle method (`log`, `enter_span`, `exit_span`, and the poll
 /// callbacks) is a no-op.

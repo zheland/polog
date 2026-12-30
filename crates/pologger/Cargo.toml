@@ -33,7 +33,7 @@ slog-2 = [ "dep:slog-2", "polog-util/slog-2" ]
 tracing-0-1 = [ "dep:tracing-0-1", "dep:tracing-core-0-1", "polog-util/tracing-0-1" ]
 
 [dependencies]
-bitflags = { version = "2.13.2", default-features = false }
+bitflags = { version = "2.13.3", default-features = false }
 jiff = { version = "1.0.3", default-features = false, features = [ "std" ] }
 # Bumping `parking_lot` requires a `pologger` breaking-change release,
 # because the version of `parking_lot` is a part of `pologger`'s public type identity.

@@ -1513,7 +1513,6 @@ better):
 | `polog` + spans   |     +51%   |     +49%   |         +24%   |         +24%   |
 | `tracing` + spans |    +103%   |    +103%   |         +41%   |         +41%   |
 
-
 In dev, `polog` is roughly tied with `slog` (+35% vs +35%) and adds about
 half the compile-time overhead of `tracing` (+35% vs +75%).
 With spans the comparison is similar: `polog` + spans adds +51%, while
@@ -1543,7 +1542,6 @@ now trends toward the same class as `log` and `slog`.
 | `tracing`         |     2.2×   |     2.1×   |         6.2×   |         5.1×   |
 | `polog` + spans   |     2.7×   |   **1.4×** |         8.7×   |       **1.9×** |
 | `tracing` + spans |     3.2×   |     2.8×   |        11.7×   |         9.2×   |
-
 
 **In format mode, all four facades are within ~10% of each other in both
 profiles** (2.0×–2.2× in dev, 5.9×–6.3× in release).
@@ -1588,6 +1586,7 @@ The benchmark source is in `fixtures/codegen` and the bench script
 generating the tables is `fixtures/codegen/bench.sh`.
 The numbers above are from a single run on a development machine.
 You can reproduce them locally before drawing conclusions.
+
 
 ## Documentation
 

@@ -107,6 +107,7 @@ impl<F, H: ?Sized + 'static + Send + Sync + Handler<()>> PollInstrumented<F, H> 
     /// [`BaseHandler::is_enabled`]: crate::BaseHandler::is_enabled
     /// [`Handler::enter_span`]: crate::Handler::enter_span
     /// [`Logger`]: crate::Logger
+    /// [`SpanId`]: crate::SpanId
     #[inline]
     pub fn new<Func>(logger: Logger<H>, future_func: Func) -> Self
     where

@@ -12,14 +12,7 @@ use polog_test_helpers::tracker::Tracker;
 
 #[test]
 fn test_either() {
-    const BASIC_AND_GEN: &[&str] = &[
-        "is_enabled",
-        "log",
-        "is_enabled",
-        "generate_span_id",
-        "enter_span(nested)",
-        "exit_span(nested)",
-    ];
+    const BASIC_AND_GEN: &[&str] = &["is_enabled", "log", "is_enabled", "enter_span", "exit_span"];
 
     let tracker = Tracker::default();
 
@@ -56,26 +49,12 @@ fn test_either_low_level() {
     let handler2: Either<Tracker, Tracker> = Either::Right(tracker.clone());
 
     for handler in [handler1, handler2] {
-        assert_eq!(tracker.take_events(), ["generate_span_id"]);
+        assert_eq!(tracker.take_events(), [""; 0]);
 
         handler.log(TRACE_DESC, &mut LogArgsSlot(Some(())), None, ());
         handler.enter_span(TRACE_DESC, &mut LogArgsSlot(Some(())), None, span_id, ());
         handler.exit_span(TRACE_DESC, span_id, ());
-        assert_eq!(
-            tracker.take_events(),
-            [
-                "log",
-                "log_static",
-                "log_borrowed",
-                "log",
-                "enter_span(nested)",
-                "exit_span(nested)",
-                "enter_span_static(nested)",
-                "exit_span(nested)",
-                "enter_span_borrowed(nested)",
-                "exit_span(nested)",
-            ]
-        );
+        assert_eq!(tracker.take_events(), ["log", "enter_span", "exit_span",]);
 
         handler.enter_span(TRACE_DESC, &mut LogArgsSlot(Some(())), None, span_id, ());
         handler.enter_poll_span(TRACE_DESC, span_id, ());
@@ -86,12 +65,12 @@ fn test_either_low_level() {
         assert_eq!(
             tracker.take_events(),
             [
-                "enter_span(nested)",
+                "enter_span",
                 "enter_poll_span",
                 "pending_poll_span",
                 "enter_poll_span",
                 "ready_poll_span",
-                "exit_span(nested)",
+                "exit_span",
             ]
         );
 

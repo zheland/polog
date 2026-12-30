@@ -10,7 +10,7 @@ use polog_util::OffloaderHandle;
 /// `OffThreadLoggerService` implements [`polog::Logger`], so every `polog`
 /// macro accepts `&mut OffThreadLoggerService<…>` directly.
 /// Events flow through the same middleware chain built by
-/// [`OffThreadLoggerServiceBuilder::build`]: filter, offloader, and time enricher.
+/// [`OffThreadLoggerBuilder::build`]: filter, offloader, and time enricher.
 ///
 /// # Shutdown
 ///
@@ -44,8 +44,8 @@ use polog_util::OffloaderHandle;
 ///
 /// # Handler clones after shutdown
 ///
-/// [`handler_ref`] returns `&H` where `H: Handler<()>`.
-/// A caller can clone the chain and keep it alive past the
+/// [`logger`] method returns `&Logger<H>`.
+/// A caller can clone the logger and keep it alive past the
 /// `OffThreadLoggerService`'s drop.
 /// Such clones still hold an [`OffloaderHandle`] internally, and events sent
 /// through them after shutdown are accepted into the channel but never read.
@@ -65,12 +65,12 @@ use polog_util::OffloaderHandle;
 /// still alive if this matters.
 ///
 /// [`Block`]: polog_util::OffloaderBackpressurePolicy::Block
-/// [`OffThreadLoggerServiceBuilder::build`]: crate::OffThreadLoggerServiceBuilder::build
+/// [`OffThreadLoggerBuilder::build`]: crate::OffThreadLoggerBuilder::build
 /// [`join`]: std::thread::JoinHandle::join
 /// [`service_handle`]: Self::service_handle
+/// [`logger`]: Self::logger
 /// [`take_offloader_handle`]: Self::take_offloader_handle
 /// [`take_service_handle`]: Self::take_service_handle
-/// [`handler_ref`]: polog::Logger::handler_ref
 #[derive(Debug)]
 pub struct OffThreadLoggerService<H, C>
 where
@@ -100,7 +100,7 @@ where
     ///
     /// [type-level documentation]: Self#decomposing
     /// [`JoinHandle`]: std::thread::JoinHandle
-    /// [`OffThreadLoggerServiceBuilder::build`]: crate::OffThreadLoggerServiceBuilder::build
+    /// [`OffThreadLoggerBuilder::build`]: crate::OffThreadLoggerBuilder::build
     #[inline]
     #[must_use]
     pub(crate) const fn new(

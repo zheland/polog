@@ -72,6 +72,7 @@ macro_rules! log_descriptor {
 ///
 /// [`Descriptor`]: crate::Descriptor
 /// [`log!`]: crate::log!
+/// [`span!`]: crate::span!
 #[macro_export]
 macro_rules! span_descriptor {
     ( $($tt:tt)* ) => {

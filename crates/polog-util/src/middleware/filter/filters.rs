@@ -613,7 +613,7 @@ mod tests {
         let logger = Logger::new(handler);
 
         polog::info!(&logger);
-        assert_eq!(tracker.take_events(), ["try_enable", "log"]);
+        assert_eq!(tracker.take_events(), ["is_enabled", "log"]);
         polog::debug!(&logger);
         assert_eq!(tracker.take_events(), [""; 0]);
     }
@@ -628,7 +628,7 @@ mod tests {
         let logger = Logger::new(handler);
 
         polog::info!(&logger);
-        assert_eq!(tracker.take_events(), ["try_enable", "log"]);
+        assert_eq!(tracker.take_events(), ["is_enabled", "log"]);
         polog::debug!(&logger);
         assert_eq!(tracker.take_events(), [""; 0]);
     }
@@ -640,7 +640,7 @@ mod tests {
         let logger = Logger::new(handler);
 
         polog::info!(&logger, target: "specific_target");
-        assert_eq!(tracker.take_events(), ["try_enable", "log"]);
+        assert_eq!(tracker.take_events(), ["is_enabled", "log"]);
         polog::info!(&logger, target: "other");
         assert_eq!(tracker.take_events(), [""; 0]);
     }
@@ -652,9 +652,9 @@ mod tests {
         let logger = Logger::new(handler);
 
         polog::info!(&logger, target: "app");
-        assert_eq!(tracker.take_events(), ["try_enable", "log"]);
+        assert_eq!(tracker.take_events(), ["is_enabled", "log"]);
         polog::info!(&logger, target: "app::inner");
-        assert_eq!(tracker.take_events(), ["try_enable", "log"]);
+        assert_eq!(tracker.take_events(), ["is_enabled", "log"]);
         polog::info!(&logger, target: "other");
         assert_eq!(tracker.take_events(), [""; 0]);
     }
@@ -670,7 +670,7 @@ mod tests {
         polog::info!(&logger);
         assert_eq!(tracker.take_events(), [""; 0]);
         polog::debug!(&logger);
-        assert_eq!(tracker.take_events(), ["try_enable", "log"]);
+        assert_eq!(tracker.take_events(), ["is_enabled", "log"]);
     }
 
     #[test]
@@ -683,7 +683,7 @@ mod tests {
         let logger = Logger::new(handler);
 
         polog::info!(&logger, target: "app");
-        assert_eq!(tracker.take_events(), ["try_enable", "log"]);
+        assert_eq!(tracker.take_events(), ["is_enabled", "log"]);
         polog::trace!(&logger, target: "app");
         assert_eq!(tracker.take_events(), [""; 0]);
         polog::info!(&logger, target: "other");
@@ -702,11 +702,11 @@ mod tests {
         let logger = Logger::new(handler);
 
         polog::info!(&logger, target: "app");
-        assert_eq!(tracker.take_events(), ["try_enable", "log"]);
+        assert_eq!(tracker.take_events(), ["is_enabled", "log"]);
         polog::trace!(&logger, target: "app");
-        assert_eq!(tracker.take_events(), ["try_enable", "log"]);
+        assert_eq!(tracker.take_events(), ["is_enabled", "log"]);
         polog::info!(&logger, target: "other");
-        assert_eq!(tracker.take_events(), ["try_enable", "log"]);
+        assert_eq!(tracker.take_events(), ["is_enabled", "log"]);
         polog::trace!(&logger, target: "other");
         assert_eq!(tracker.take_events(), [""; 0]);
     }
@@ -718,7 +718,7 @@ mod tests {
         let handler = Filter::new(tracker.clone(), Always);
         let logger = Logger::new(handler);
         polog::trace!(&logger, "Always");
-        assert_eq!(tracker.take_events(), ["try_enable", "log"]);
+        assert_eq!(tracker.take_events(), ["is_enabled", "log"]);
 
         let handler = Filter::new(tracker.clone(), Never);
         let logger = Logger::new(handler);

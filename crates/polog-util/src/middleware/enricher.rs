@@ -8,7 +8,7 @@ use crate::{BaseExternalHandler, ExternalArgs, ExternalDescriptor, ExternalHandl
 ///
 /// `Enricher<H, F>` wraps a downstream [`Handler`] and, before delegating,
 /// calls [`EnricherFn::call`] and appends the produced value to the context
-/// tuple via [`DebuggableMixedArgsBuilder::with_debuggable_arg`].
+/// tuple via [`DebuggableArgsBuilder::with_debuggable_arg`].
 ///
 /// # Cost
 ///
@@ -27,7 +27,7 @@ use crate::{BaseExternalHandler, ExternalArgs, ExternalDescriptor, ExternalHandl
 ///
 /// [`log::Log`]: https://docs.rs/log/latest/log/trait.Log.html
 /// [`tracing_core::Subscriber`]: https://docs.rs/tracing-core/latest/tracing_core/subscriber/trait.Subscriber.html
-/// [`DebuggableMixedArgsBuilder::with_debuggable_arg`]: polog::DebuggableMixedArgsBuilder::with_debuggable_arg
+/// [`DebuggableArgsBuilder::with_debuggable_arg`]: polog::DebuggableArgsBuilder::with_debuggable_arg
 /// [`OffloaderHandle`]: crate::OffloaderHandle
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default, Debug)]
 pub struct Enricher<H, F> {

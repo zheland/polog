@@ -708,7 +708,7 @@ mod tests {
         let logger = Logger::new(handler);
 
         polog::info!(&logger, "Info");
-        assert_eq!(tracker.take_events(), ["try_enable", "log"]);
+        assert_eq!(tracker.take_events(), ["is_enabled", "log"]);
 
         polog::debug!(&logger, "Debug");
         assert_eq!(tracker.take_events(), [""; 0]);

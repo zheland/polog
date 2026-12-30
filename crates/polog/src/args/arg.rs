@@ -12,6 +12,10 @@ use core::fmt;
 /// [`ArgsBuilder`], [`DynArgsBuilder`], and
 /// [`DebuggableArgsBuilder`]) so that a nested tuple like `(Arg(A),
 /// (Arg(B), ((),), Arg(C)))` behaves as a flat list of three arguments.
+///
+/// [`ArgsBuilder`]: crate::ArgsBuilder
+/// [`DynArgsBuilder`]: crate::DynArgsBuilder
+/// [`DebuggableArgsBuilder`]: crate::DebuggableArgsBuilder
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Default)]
 #[repr(transparent)]
 pub struct Arg<T>(
@@ -35,6 +39,8 @@ where
 /// the wrapped value directly.
 /// This impl lets an [`Arg`] appear in user-written format expressions and in
 /// helpers that accept the already-wrapped argument type.
+///
+/// [`Display`]: ::core::fmt::Display
 impl<T> fmt::Display for Arg<T>
 where
     T: fmt::Display,

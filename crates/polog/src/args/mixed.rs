@@ -130,6 +130,8 @@ where
 ///
 /// This trait is implemented for tuples whose leaves can be viewed as
 /// `dyn Display`.
+///
+/// [`Display`]: core::fmt::Display
 pub trait DynDisplayableArgs<'a>: DynArgs<dyn 'a + fmt::Display> {
     /// Formats the `index`-th leaf into `writer` via [`Display`].
     ///
@@ -138,6 +140,8 @@ pub trait DynDisplayableArgs<'a>: DynArgs<dyn 'a + fmt::Display> {
     /// - `Some(Err(fmt::Error))` if the underlying [`Display`] implementation
     ///   failed.
     /// - `None` if `index` is out of bounds.
+    ///
+    /// [`Display`]: core::fmt::Display
     fn dyn_display_fmt_nth(
         &self,
         writer: &mut dyn fmt::Write,

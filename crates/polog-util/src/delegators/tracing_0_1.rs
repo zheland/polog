@@ -367,11 +367,11 @@ fn with_values<R>(
     let num_args = metadata.fields().len();
     let arg_len = args.num_args().min(num_args);
 
-    let values: smallvec::SmallVec<[_; 16]> = (0..arg_len)
+    let values: smallvec::SmallVec<_, 16> = (0..arg_len)
         .map(|i| args.nth_dyn(i).map(field::display))
         .collect();
 
-    let mut value_refs: smallvec::SmallVec<[Option<&dyn Value>; 16]> = values
+    let mut value_refs: smallvec::SmallVec<Option<&dyn Value>, 16> = values
         .iter()
         .map(|v| v.as_ref().map(|v| -> &dyn Value { v }))
         .collect();

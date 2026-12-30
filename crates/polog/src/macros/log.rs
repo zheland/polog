@@ -160,9 +160,9 @@
 /// The `keys: &[...]` clause overrides this derivation and sets
 /// [`Descriptor::param_names`] verbatim.
 ///
-/// [Args]: crate::Args
+/// [`Args`]: crate::Args
 /// [`Descriptor::param_names`]: crate::Descriptor::param_names
-/// [`Display`]: ::core::fmt::Display
+/// [`Display`]: core::fmt::Display
 /// [`IntoSendable`]: crate::IntoSendable
 /// [`TemporaryIntoSendable`]: crate::TemporaryIntoSendable
 /// [`Level`]: crate::Level

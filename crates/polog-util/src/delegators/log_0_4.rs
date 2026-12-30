@@ -19,8 +19,8 @@ use crate::{
 /// `ViaLog` serves both directions of the `log ↔ polog` bridge:
 ///
 /// - As a native `polog` handler, `ViaLog` accepts events produced by `polog`
-///   call sites (through [`Handler::log`], [`Handler::log_static`], and
-///   [`BorrowingHandler::log_borrowed`]) and renders them into a `log::Record`.
+///   call sites (through [`Handler::log`]) and renders them into a
+///   `log::Record`.
 /// - As an [`ExternalHandler`], `ViaLog` accepts events that originated in
 ///   `tracing`, `slog`, or a reverse-bridged `log` source and forwards them to
 ///   the same `log` backend. See [Argument rendering] below for the difference
@@ -28,8 +28,7 @@ use crate::{
 ///
 /// # Argument rendering
 ///
-/// **Native `polog` events** ([`Handler::log`], [`Handler::log_static`],
-/// [`BorrowingHandler::log_borrowed`]) forward structured key-value
+/// **Native `polog` events** ([`Handler::log`]) forward structured key-value
 /// arguments as `log::kv::Value`s that wrap the original `Display`
 /// implementations.
 /// A `log` backend that walks `record.key_values()` sees the same keys
@@ -63,17 +62,16 @@ use crate::{
 ///
 /// # Filtering
 ///
-/// [`Handler::is_enabled`] calls [`log::Log::enabled`] with a
+/// [`BaseHandler::is_enabled`] calls [`log::Log::enabled`] with a
 /// [`log::Metadata`] built from the descriptor;
 /// [`BaseExternalHandler::is_enabled_external`] does the same for external
 /// events.
 /// A `log` backend that returns `false` from `enabled` short-circuits
 /// before any arguments are formatted.
 ///
+/// [`BaseHandler::is_enabled`]: polog::BaseHandler::is_enabled
 /// [`Handler::enter_span`]: polog::Handler::enter_span
 /// [`Handler::log`]: polog::Handler::log
-/// [`Handler::log_static`]: polog::Handler::log_static
-/// [`BorrowingHandler::log_borrowed`]: polog::BorrowingHandler::log_borrowed
 /// [`ExternalHandler`]: crate::ExternalHandler
 /// [`ExternalHandler::log_external`]: crate::ExternalHandler::log_external
 /// [`ExternalHandler::enter_span_external`]: crate::ExternalHandler::enter_span_external
@@ -799,7 +797,7 @@ mod tests {
             },
         )));
 
-        // Test: `Handler::log_static`.
+        // Test: `Handler::log`.
         polog::info!(&logger, "Message");
         assert_eq!(
             tracker.take_events(),
@@ -811,8 +809,7 @@ mod tests {
             ]
         );
 
-        // Test: `BaseHandler::generate_span_id` and
-        // `Handler::enter_span_static`.
+        // Test: `Handler::enter_span`.
         let span = polog::info_span!(&logger, "Span");
         assert_eq!(
             tracker.take_events(),
@@ -824,7 +821,7 @@ mod tests {
             ]
         );
 
-        // Test: `DynHandler::exit_span`.
+        // Test: `Handler::exit_span`.
         drop(span);
         assert_eq!(tracker.take_events(), []);
     }

@@ -1,6 +1,6 @@
 //! Extension traits for heterogeneous argument tuples.
 //!
-//! This module provides type-filtered access to [`MixedArgs`] tuples and
+//! This module provides type-filtered access to [`Args`] tuples and
 //! `Any`-bounded marker traits for downcasting tuples to concrete types.
 
 use core::any::Any;
@@ -9,8 +9,8 @@ use polog::{Args, DebuggableArgs, DebuggableArgsBuilder, DynArgs};
 
 /// Extension methods for heterogeneous argument tuples.
 ///
-/// This trait is implemented for all [`MixedArgs`] types and adds type-aware
-/// leaf access on top of the absolute-index access provided by [`MixedArgs`].
+/// This trait is implemented for all [`Args`] types and adds type-aware
+/// leaf access on top of the absolute-index access provided by [`Args`].
 pub trait ArgsExt: Args {
     /// Returns whether the leaf at absolute `index` has concrete type `T`.
     ///
@@ -86,11 +86,11 @@ pub trait ArgsExt: Args {
 
 impl<T> ArgsExt for T where T: ?Sized + Args {}
 
-/// Combines [`Any`] and [`DynMixedArgs<T>`] so a heterogeneous tuple can be
+/// Combines [`Any`] and [`DynArgs<T>`] so a heterogeneous tuple can be
 /// downcast back to a concrete type when needed.
 ///
 /// This is automatically implemented for all types that are `Any +
-/// DynMixedArgs<T>`.
+/// DynArgs<T>`.
 pub trait AnyDynArgs<T>: Any + DynArgs<T>
 where
     T: ?Sized,
@@ -104,20 +104,20 @@ where
 {
 }
 
-/// Combines [`Any`] and [`DebuggableMixedArgs`] so a debuggable heterogeneous
+/// Combines [`Any`] and [`DebuggableArgs`] so a debuggable heterogeneous
 /// tuple can be downcast back to a concrete type when needed.
 ///
 /// This is automatically implemented for all types that are
-/// `Any + DebuggableMixedArgs<'a>`.
+/// `Any + DebuggableArgs<'a>`.
 pub trait AnyDebuggableArgs<'a>: Any + DebuggableArgs<'a> {}
 
 impl<'a, T> AnyDebuggableArgs<'a> for T where T: ?Sized + Any + DebuggableArgs<'a> {}
 
-/// Combines [`Any`] and [`DebuggableMixedArgsBuilder`] so a debuggable argument
+/// Combines [`Any`] and [`DebuggableArgsBuilder`] so a debuggable argument
 /// tuple builder can be downcast back to a concrete type when needed.
 ///
 /// This is automatically implemented for all types that are
-/// `Any + DebuggableMixedArgsBuilder<'a>`.
+/// `Any + DebuggableArgsBuilder<'a>`.
 pub trait AnyDebuggableArgsBuilder<'a>: Any + DebuggableArgsBuilder<'a> {}
 
 impl<'a, T> AnyDebuggableArgsBuilder<'a> for T where T: ?Sized + Any + DebuggableArgsBuilder<'a> {}
