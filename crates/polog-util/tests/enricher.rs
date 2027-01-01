@@ -17,9 +17,6 @@ fn test_enricher_external() {
         tracker.take_events(),
         &[
             "max_level_external",
-            "generate_span_id",
-            "generate_span_id",
-            "generate_span_id",
             "is_enabled_external",
             "log_external",
             "new_span_external",

@@ -1023,10 +1023,10 @@ mod tests {
         100 100.000 100.000000 100.000000000 \
         123 my-app 234 main 345 worker 456 \
         root unkn #123 root unkn #123    \
-        >> << |> |< ?? ?. ?! :> :< :+ :@    \
-        >> << |> |< ?? ?. ?! :> :< :+ :@ \
+        >> << ?? ?. ?! :> :< :+ :@    \
+        >> << ?? ?. ?! :> :< :+ :@ \
         FATAL BUG   ERROR WARN  INFO  DEBUG TRACE \
-        >> root mod1 |> #123 mod2 << #123 mod3 \
+        >> root mod1 >> #123 mod2 << #123 mod3 \
         my-target my::module::path my-target my::module::path \
         src/main.rs:12:23 src/main.rs:12 src/main.rs::23 \
         src/main.rs :12:23 :12 ::23 \
@@ -1050,12 +1050,10 @@ mod tests {
         \u{1b}[90mroot\u{1b}[0m \u{1b}[90munkn\u{1b}[0m \u{1b}[32m#123\u{1b}[0m \
         \u{1b}[90mroot\u{1b}[0m \u{1b}[90munkn\u{1b}[0m \u{1b}[32m#123\u{1b}[0m    \
         \u{1b}[32m>>\u{1b}[0m \u{1b}[90m<<\u{1b}[0m \
-        \u{1b}[92m|>\u{1b}[0m \u{1b}[90m|<\u{1b}[0m \
         \u{1b}[90m??\u{1b}[0m \u{1b}[90m?.\u{1b}[0m \u{1b}[90m?!\u{1b}[0m \
         \u{1b}[92m:>\u{1b}[0m \u{1b}[90m:<\u{1b}[0m \
         :+ :@    \
         \u{1b}[32m>>\u{1b}[0m \u{1b}[90m<<\u{1b}[0m \
-        \u{1b}[92m|>\u{1b}[0m \u{1b}[90m|<\u{1b}[0m \
         \u{1b}[90m??\u{1b}[0m \u{1b}[90m?.\u{1b}[0m \u{1b}[90m?!\u{1b}[0m \
         \u{1b}[92m:>\u{1b}[0m \u{1b}[90m:<\u{1b}[0m \
         :+ :@ \
@@ -1063,7 +1061,7 @@ mod tests {
         \u{1b}[1;31mERROR\u{1b}[0m \u{1b}[1;33mWARN\u{1b}[0m  \
         \u{1b}[32mINFO\u{1b}[0m  \u{1b}[36mDEBUG\u{1b}[0m \u{1b}[90mTRACE\u{1b}[0m \
         \u{1b}[32m>>\u{1b}[0m \u{1b}[90mroot\u{1b}[0m mod1 \
-        \u{1b}[92m|>\u{1b}[0m \u{1b}[32m#123\u{1b}[0m mod2 \
+        \u{1b}[32m>>\u{1b}[0m \u{1b}[32m#123\u{1b}[0m mod2 \
         \u{1b}[90m<<\u{1b}[0m \u{1b}[32m#123\u{1b}[0m mod3 \
         \u{1b}[34mmy-target\u{1b}[0m \u{1b}[34mmy::module::path\u{1b}[0m \
         \u{1b}[90mmy-target\u{1b}[0m \u{1b}[90mmy::module::path\u{1b}[0m \
@@ -1111,18 +1109,15 @@ mod tests {
         \"span_id\":\"unknown\",\
         \"span_id\":\"123\",\
         \"kind\":\"log\",\
-        \"kind\":\"nested_enter\",\"kind\":\"nested_exit\",\
-        \"kind\":\"detached_enter\",\"kind\":\"detached_exit\",\
+        \"kind\":\"enter\",\"kind\":\"exit\",\
         \"kind\":\"task_poll\",\
         \"kind\":\"task_pending\",\
         \"kind\":\"task_ready\",\
         \"kind\":\"external_new\",\"kind\":\"external_close\",\
         \"kind\":\"external_record\",\"kind\":\"external_link\",\
         \"span_path_kind\":\"log\",\
-        \"span_path_kind\":\"nested_enter\",\
-        \"span_path_kind\":\"nested_exit\",\
-        \"span_path_kind\":\"detached_enter\",\
-        \"span_path_kind\":\"detached_exit\",\
+        \"span_path_kind\":\"enter\",\
+        \"span_path_kind\":\"exit\",\
         \"span_path_kind\":\"task_poll\",\
         \"span_path_kind\":\"task_pending\",\
         \"span_path_kind\":\"task_ready\",\
@@ -1134,9 +1129,9 @@ mod tests {
         \"level\":\"ERROR\",\"level\":\"WARN\",\
         \"level\":\"INFO\",\"level\":\"DEBUG\",\"level\":\"TRACE\",\
         \"span_path\":[\
-            {\"kind\":\"nested_enter\",\"span_id\":\"root\",\"message\":\"mod1\"},\
-            {\"kind\":\"detached_enter\",\"span_id\":\"123\",\"message\":\"mod2\"},\
-            {\"kind\":\"nested_exit\",\"span_id\":\"123\",\"message\":\"mod3\"}\
+            {\"kind\":\"enter\",\"span_id\":\"root\",\"message\":\"mod1\"},\
+            {\"kind\":\"enter\",\"span_id\":\"123\",\"message\":\"mod2\"},\
+            {\"kind\":\"exit\",\"span_id\":\"123\",\"message\":\"mod3\"}\
         ],\
         \"target\":\"my-target\",\
         \"module_path\":\"my::module::path\",\

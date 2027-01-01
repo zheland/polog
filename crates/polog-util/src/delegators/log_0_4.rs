@@ -804,6 +804,7 @@ mod tests {
             [
                 Event::Enabled,
                 Event::Enabled,
+                Event::Enabled,
                 Event::Log("Message".to_owned(), vec![]),
                 Event::Log("Message".to_owned(), vec![]),
             ]
@@ -814,6 +815,7 @@ mod tests {
         assert_eq!(
             tracker.take_events(),
             [
+                Event::Enabled,
                 Event::Enabled,
                 Event::Enabled,
                 Event::Log("Span".to_owned(), vec![]),

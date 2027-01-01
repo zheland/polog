@@ -127,11 +127,6 @@ fn test_offloader_low_level() {
             "is_enabled",
             "log",
             "is_enabled",
-            "log",
-            "is_enabled",
-            "enter_span",
-            "exit_span",
-            "is_enabled",
             "enter_span",
             "exit_span",
             "flush_blocking",
@@ -295,10 +290,7 @@ fn test_offloader_custom_event() {
     logger.flush_blocking();
     assert_eq!(
         tracker.take_details(),
-        &[
-            "is_enabled(\"Message\", ())",
-            "log(\"Message\", (), None, ())"
-        ]
+        &["is_enabled(\"Message\")", "log(\"Message\", (), None, ())"]
     );
 
     logger.handler().send_custom(CustomEvent::AnotherStop, None);
@@ -338,11 +330,11 @@ fn test_offloader_backpressure() {
         assert_eq!(
             tracker.take_details(),
             &[
-                "is_enabled(\"Log events dropped in offloader\", ())",
+                "is_enabled(\"Log events dropped in offloader\")",
                 "log(\"Log events dropped in offloader\", (), None, ())",
-                "is_enabled(\"Event 1\", ())",
+                "is_enabled(\"Event 1\")",
                 "log(\"Event 1\", (), None, ())",
-                "is_enabled(\"Event 2\", ())",
+                "is_enabled(\"Event 2\")",
                 "log(\"Event 2\", (), None, ())",
             ]
         );
@@ -369,11 +361,11 @@ fn test_offloader_backpressure() {
         assert_eq!(
             tracker.take_details(),
             &[
-                "is_enabled(\"Log events dropped in offloader\", ())",
+                "is_enabled(\"Log events dropped in offloader\")",
                 "log(\"Log events dropped in offloader\", (), None, ())",
-                "is_enabled(\"Event 3\", ())",
+                "is_enabled(\"Event 3\")",
                 "log(\"Event 3\", (), None, ())",
-                "is_enabled(\"Event 4\", ())",
+                "is_enabled(\"Event 4\")",
                 "log(\"Event 4\", (), None, ())",
             ]
         );
@@ -410,7 +402,7 @@ fn test_offloader_handoff_channel() {
         &["is_enabled", "log", "flush_blocking"]
     );
 
-    drop(logger);
+    handler.stop();
     worker.join().unwrap();
 }
 
@@ -514,17 +506,16 @@ fn test_offloader_fmt() {
     assert_eq!(
         format!("{handler:?}"),
         "OffloaderHandle { sender: Sender { .. }, inner: OffloaderInner { receiver: Receiver { .. \
-         }, num_events_dropped: 0, is_shutdown: false, span_id_generator: SpanIdGenerator(1), \
-         backpressure_policy: Block, flush_interval: None, _context: PhantomData<()> } }",
+         }, num_events_dropped: 0, is_shutdown: false, backpressure_policy: Block, \
+         flush_interval: None, _context: PhantomData<()> } }",
     );
 
     assert_eq!(
         format!("{service:?}"),
-        "OffloaderService { handler: Tracker(Mutex { data: TrackerInner { span_id_generator: \
-         SpanIdGenerator(1), events: [], details: [], details_enabled: false, \
-         should_panic_on_bug: None }, poisoned: false, .. }), inner: OffloaderInner { receiver: \
-         Receiver { .. }, num_events_dropped: 0, is_shutdown: false, span_id_generator: \
-         SpanIdGenerator(1), backpressure_policy: Block, flush_interval: None, _context: \
-         PhantomData<()> }, custom_handler: FnMut(..) }",
+        "OffloaderService { handler: Tracker(Mutex { data: TrackerInner { events: [], details: \
+         [], details_enabled: false, should_panic_on_bug: None }, poisoned: false, .. }), inner: \
+         OffloaderInner { receiver: Receiver { .. }, num_events_dropped: 0, is_shutdown: false, \
+         backpressure_policy: Block, flush_interval: None, _context: PhantomData<()> }, \
+         custom_handler: FnMut(..) }",
     );
 }

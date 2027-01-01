@@ -40,7 +40,7 @@ where
 /// This impl lets an [`Arg`] appear in user-written format expressions and in
 /// helpers that accept the already-wrapped argument type.
 ///
-/// [`Display`]: ::core::fmt::Display
+/// [`Display`]: core::fmt::Display
 impl<T> fmt::Display for Arg<T>
 where
     T: fmt::Display,

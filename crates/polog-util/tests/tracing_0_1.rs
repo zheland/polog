@@ -67,10 +67,10 @@ fn test_tracing_global() {
         tracker.take_details(),
         &[
             "is_enabled_external(Some(Str(Static(\"event \
-             crates/polog-util/tests/tracing_0_1.rs:58\"))))",
+             crates/polog-util/tests/tracing_0_1.rs:60\"))))",
             "is_enabled_external(Some(Str(Static(\"event \
-             crates/polog-util/tests/tracing_0_1.rs:58\"))))",
-            "log_external(Some(Str(Static(\"event crates/polog-util/tests/tracing_0_1.rs:58\"))), \
+             crates/polog-util/tests/tracing_0_1.rs:60\"))))",
+            "log_external(Some(Str(Static(\"event crates/polog-util/tests/tracing_0_1.rs:60\"))), \
              (`tracing::event!`), None, ())",
             "is_enabled_external(Some(Str(Static(\"`tracing::info_span!` Span A\"))))",
             "new_span_external(Some(Str(Static(\"`tracing::info_span!` Span A\"))), (e = 5, f = \
@@ -78,10 +78,10 @@ fn test_tracing_global() {
             "enter_span_external(Some(Str(Static(\"`tracing::info_span!` Span A\"))), (), \
              Some(SpanId(5)), SpanId(6), ())",
             "is_enabled_external(Some(Str(Static(\"event \
-             crates/polog-util/tests/tracing_0_1.rs:62\"))))",
+             crates/polog-util/tests/tracing_0_1.rs:64\"))))",
             "is_enabled_external(Some(Str(Static(\"event \
-             crates/polog-util/tests/tracing_0_1.rs:62\"))))",
-            "log_external(Some(Str(Static(\"event crates/polog-util/tests/tracing_0_1.rs:62\"))), \
+             crates/polog-util/tests/tracing_0_1.rs:64\"))))",
+            "log_external(Some(Str(Static(\"event crates/polog-util/tests/tracing_0_1.rs:64\"))), \
              (`tracing::event!` In A), Some(SpanId(6)), ())",
             "exit_span_external(Some(Str(Static(\"`tracing::info_span!` Span A\"))), SpanId(6), \
              ())"
@@ -103,10 +103,10 @@ fn test_tracing_global() {
         tracker.take_details(),
         &[
             "is_enabled_external(Some(Str(Static(\"event \
-             crates/polog-util/tests/tracing_0_1.rs:89\"))))",
+             crates/polog-util/tests/tracing_0_1.rs:91\"))))",
             "is_enabled_external(Some(Str(Static(\"event \
-             crates/polog-util/tests/tracing_0_1.rs:89\"))))",
-            "log_external(Some(Str(Static(\"event crates/polog-util/tests/tracing_0_1.rs:89\"))), \
+             crates/polog-util/tests/tracing_0_1.rs:91\"))))",
+            "log_external(Some(Str(Static(\"event crates/polog-util/tests/tracing_0_1.rs:91\"))), \
              (`tracing::event!`, u64 = 123, i64 = 234, u128 = 345, i128 = 456, f64 = 123.234, \
              bool = true, str = str), None, ())"
         ]

@@ -28,7 +28,7 @@ fn test_external_handler() {
     let span_id_generator = SpanIdGenerator::new();
     let span_id1 = span_id_generator.generate();
     let span_id2 = span_id_generator.generate();
-    assert_eq!(tracker.take_events(), &["generate_span_id"; 2]);
+    assert_eq!(tracker.take_events(), &[""; 0]);
 
     let tr1 = tracker.clone();
     let tr2o = tracker.clone();

@@ -506,24 +506,21 @@ mod tests {
         polog::info!(&logger, "Message");
         assert_eq!(
             tracker.take_details(),
-            [
-                "try_enable(\"Message\", (0))",
-                "log(\"Message\", (), None, (0))"
-            ]
+            ["is_enabled(\"Message\")", "log(\"Message\", (), None, (0))"]
         );
 
         let span = polog::info_span!(&logger, "Span");
         assert_eq!(
             tracker.take_details(),
             [
-                "try_enable(\"Span\", (1))",
-                "enter_span(\"Span\", (), None, SpanId(1), Nested, (1))"
+                "is_enabled(\"Span\")",
+                "enter_span(\"Span\", (), None, SpanId(1), (1))"
             ],
         );
         drop(span);
         assert_eq!(
             tracker.take_details(),
-            ["exit_span(\"Span\", SpanId(1), Nested, (2))"]
+            ["exit_span(\"Span\", SpanId(1), (2))"]
         );
     }
 
@@ -552,17 +549,17 @@ mod tests {
         assert_eq!(
             tracker.take_details(),
             [
-                "try_enable(\"Polled\", (0))",
-                "enter_span(\"Polled\", (), None, SpanId(1), Detached, (0))",
+                "is_enabled(\"Polled\")",
+                "enter_span(\"Polled\", (), None, SpanId(1), (0))",
                 "enter_poll_span(\"Polled\", SpanId(1), (1))",
-                "try_enable(\"Some warn!\", (2))",
+                "is_enabled(\"Some warn!\")",
                 "log(\"Some warn!\", (12), Some(SpanId(1)), (2))",
                 "pending_poll_span(\"Polled\", SpanId(1), (3))",
                 "enter_poll_span(\"Polled\", SpanId(1), (4))",
-                "try_enable(\"Another warn!\", (5))",
+                "is_enabled(\"Another warn!\")",
                 "log(\"Another warn!\", (20), Some(SpanId(1)), (5))",
                 "ready_poll_span(\"Polled\", SpanId(1), (6))",
-                "exit_span(\"Polled\", SpanId(1), Detached, (7))",
+                "exit_span(\"Polled\", SpanId(1), (7))",
             ],
         );
     }
@@ -610,13 +607,11 @@ mod tests {
         assert_eq!(
             tracker.take_details(),
             [
-                "try_enable(\"Message\", (0))",
+                "is_enabled(\"Message\")",
                 "log(\"Message\", (), None, (0))",
-                "log_static(\"Message\", (), None, (0))",
-                "enter_span(\"Message\", (), None, SpanId(1), Nested, (0))",
-                "exit_span(\"Message\", SpanId(1), Nested, (1))",
-                "enter_span_static(\"Message\", (), None, SpanId(1), Nested, (0))",
-                "exit_span(\"Message\", SpanId(1), Nested, (2))",
+                "enter_span(\"Message\", (), None, SpanId(1), (1))",
+                "exit_span(\"Message\", SpanId(1), (2))",
+                "exit_span(\"Message\", SpanId(1), (3))",
             ]
         );
 
@@ -636,12 +631,12 @@ mod tests {
         assert_eq!(
             tracker.take_details(),
             [
-                "enter_span(\"Message\", (), None, SpanId(1), Nested, (0))",
-                "enter_poll_span(\"Message\", SpanId(1), (3))",
-                "pending_poll_span(\"Message\", SpanId(1), (4))",
+                "enter_span(\"Message\", (), None, SpanId(1), (4))",
                 "enter_poll_span(\"Message\", SpanId(1), (5))",
-                "ready_poll_span(\"Message\", SpanId(1), (6))",
-                "exit_span(\"Message\", SpanId(1), Nested, (7))",
+                "pending_poll_span(\"Message\", SpanId(1), (6))",
+                "enter_poll_span(\"Message\", SpanId(1), (7))",
+                "ready_poll_span(\"Message\", SpanId(1), (8))",
+                "exit_span(\"Message\", SpanId(1), (9))",
             ]
         );
     }

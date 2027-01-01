@@ -690,8 +690,8 @@ mod tests {
         test_log_fanout(&enricher, &tracker, 7);
         test_log_async(tracker.clone(), &tracker, 9).await;
         test_log_async(Arc::clone(&enricher), &tracker, 10).await;
-        test_log_reuse_span_id(tracker.clone(), &tracker, 11, 7);
-        test_log_reuse_span_id(Arc::clone(&enricher), &tracker, 13, 8);
+        test_log_reuse_span_id(tracker.clone(), &tracker, 11, 1);
+        test_log_reuse_span_id(Arc::clone(&enricher), &tracker, 13, 1);
         test_record(tracker.clone(), &tracker, 15);
         test_record(Arc::clone(&enricher), &tracker, 16);
         test_record_follows_from(tracker.clone(), &tracker, 17);
@@ -815,6 +815,7 @@ mod tests {
                 Event::RegisterCallsite("Message"),
                 Event::RegisterCallsite("Message"),
                 Event::Enabled("Message"),
+                Event::Enabled("Message"),
                 Event::RegisterCallsite("Message"),
                 Event::RegisterCallsite("Message"),
                 Event::Enabled("Message"),
@@ -839,6 +840,7 @@ mod tests {
             [
                 Event::RegisterCallsite("Span"),
                 Event::RegisterCallsite("Span"),
+                Event::Enabled("Span"),
                 Event::Enabled("Span"),
                 Event::RegisterCallsite("Span"),
                 Event::RegisterCallsite("Span"),
@@ -944,6 +946,13 @@ mod tests {
         drop(span);
         assert_eq!(tracker.take_events(), []);
 
+        // Reuse the span ID.
+        let id: u64 = logger
+            .span_id_generator()
+            .as_inner()
+            .fetch_sub(1, atomic::Ordering::Relaxed);
+        assert_eq!(id - 1, polog_id);
+
         let span = polog::info_span!(&logger, "Span");
         assert_eq!(
             tracker
@@ -956,10 +965,10 @@ mod tests {
                 Event::NewSpan(span_id_offset + 1, "Span"),
                 Event::EnterSpan(span_id_offset + 1),
                 Event::ExitSpan(span_id_offset),
-                Event::Enabled("event crates/polog-util/src/delegators/tracing_0_1.rs:623"),
+                Event::Enabled("event crates/polog-util/src/delegators/tracing_0_1.rs:521"),
                 Event::Event {
                     parent: None,
-                    name: "event crates/polog-util/src/delegators/tracing_0_1.rs:623",
+                    name: "event crates/polog-util/src/delegators/tracing_0_1.rs:521",
                     fields: vec![
                         (
                             "message",

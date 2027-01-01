@@ -13,9 +13,6 @@ use polog_util_test_helpers::tracker::Tracker;
 
 const FANOUT1_AND_GEN: &[&str] = &[
     "max_level_external",
-    "generate_span_id",
-    "generate_span_id",
-    "generate_span_id",
     "is_enabled_external",
     "log_external",
     "new_span_external",
@@ -28,9 +25,6 @@ const FANOUT1_AND_GEN: &[&str] = &[
 
 const FANOUT4_AND_GEN: &[&str] = &[
     "max_level_external",
-    "generate_span_id",
-    "generate_span_id",
-    "generate_span_id",
     "is_enabled_external",
     "is_enabled_external",
     "is_enabled_external",
